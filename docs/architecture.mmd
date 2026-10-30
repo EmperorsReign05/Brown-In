@@ -1,0 +1,7 @@
+flowchart LR
+  twin[twin] --> policy[policy]
+  policy --> envelope[envelope]
+  policy --> ledger[ledger]
+  api[api] --> policy
+  emulator[emulator] --> api
+  web[web] --> api
