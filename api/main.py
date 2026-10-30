@@ -44,8 +44,9 @@ def telemetry(payload: dict): return {'ok': True}
 @app.get('/receipts')
 def receipts(month: str = ''): return {'receipts': []}
 
-@app.get('/ledger/fairness')
-def fairness(): return {'turns': [], 'gini': 0.0}
+@app.get('/credits')
+def credits(month: str = ''):
+    return {'month': month, 'homes': [], 'total_kwh': 0.0, 'total_credit': 0.0}
 
 @app.post('/sim/run')
 def sim_run(payload: dict):
