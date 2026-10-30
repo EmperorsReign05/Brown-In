@@ -1,0 +1,30 @@
+{
+ "reach 0.75": {
+  "baseline": 20.3375,
+  "brownin": 18.825
+ },
+ "skip 20%": {
+  "baseline": 20.3375,
+  "brownin": 18.354166666666668
+ },
+ "floor 40%": {
+  "baseline": 20.3375,
+  "brownin": 18.429166666666667
+ },
+ "soc est sd 12%": {
+  "baseline": 20.3375,
+  "brownin": 18.054166666666667
+ },
+ "turn cap 4": {
+  "baseline": 20.3375,
+  "brownin": 16.833333333333332
+ },
+ "p_event 20%": {
+  "baseline": 12.258333333333333,
+  "brownin": 10.375
+ },
+ "forecast sd 25%": {
+  "baseline": 20.3375,
+  "brownin": 16.7625
+ }
+}
