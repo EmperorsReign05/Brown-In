@@ -88,6 +88,19 @@ One mechanism fact drives all of this. When a feeder trips, enrolled homes alrea
 
 **Three items we cannot resolve without hardware:** inverter transfer behaviour (hazard 1), real SOC estimation accuracy (hazard 3), and rebound size (hazard 5, needs modelling first). The Part 7 schedule puts rebound modelling in Week 2 and a gated bench test in Week 3.
 
+### Safety-critical control rules to add before any pilot
+
+The current envelope is necessary but not sufficient: it decides whether a *planned* dispatch is safe, while real operation must also cope with stale information, retries, conflicting commands and a device that reports a state different from the command. These rules are P0 for the controller and emulator; they do not authorise a mains deployment.
+
+1. **Fail closed to the grid.** “Safe” means the relay is closed (the home is on grid) unless there is a fresh, acknowledged, time-bounded dispatch. A gateway restart, expired command, invalid signature, clock jump, heartbeat timeout or telemetry timeout must close the relay and produce an auditable reason.
+2. **Abort wins and is idempotent.** An abort is allowed from every non-terminal state, is safe to repeat, revokes every still-valid open-relay command and records which devices acknowledged it. Approval, abort, release and device commands require idempotency keys so a retry cannot create an extra wave or receipt.
+3. **Never act on stale or contradictory telemetry.** Each device has a monotonic sequence number, gateway receive time and a maximum telemetry age. Reject duplicate/out-of-order reports; refuse new dispatch when SOC, relay feedback or transformer-meter data are stale; release when a commanded-open relay is no longer confirmed open. Device time is informational only, not an authority.
+4. **Separate command intent from confirmed delivery.** `commanded`, `acked`, `relay_confirmed_open`, `released`, `relay_confirmed_closed`, `expired` and `unreachable` are distinct states. Only confirmed-open devices count toward relief or receive a receipt. A missing acknowledgement counts as zero kW, not as an assumed response.
+5. **Keep a manual recovery path.** A household can override or opt out locally without a network connection. A local override is a permanent exclusion until a field agent explicitly re-commissions the device and consent is re-confirmed. The design must never impede the household’s ability to return to grid supply.
+6. **Use a return-to-grid guard.** After release, verify grid-present conditions and relay feedback before marking a device safe. A mismatched contact state creates a field-work ticket and removes that device from eligibility; it is not retried automatically.
+
+**Control-state acceptance tests:** reject approve-from-aborted and second approval; repeat abort safely; expire an unacknowledged command; handle a late ACK after abort; reject replayed/out-of-order telemetry; release on heartbeat/telemetry loss; exclude a device with failed contact feedback; ensure an operator cannot count a stale meter reading as relief. Every test must assert that the terminal device state is relay closed and that the audit log contains the reason code.
+
 ## Part 4. Feature specification
 
 **We build 8 P0 features in four weeks and defer everything that does not appear in the demo or the results.** The test for P0 is: does the 3–5 minute demo or a headline number break without it?
@@ -108,6 +121,10 @@ One mechanism fact drives all of this. When a feeder trips, enrolled homes alrea
 | **P2** | Credit settlement view (per-kWh, from receipts) | Business model | Monthly statement renders |
 | **P2** | Forecast model upgrade (gradient boosting on synthetic history) | Better pre-dispatch | Beats persistence baseline |
 | **Defer** | Real inverter integration, live mains relay, payments, multi-feeder, mobile app, community battery | Safety, time, scope | Named as roadmap in the deck |
+
+**High-leverage addition: a Safety Case + Replay card (P1, not a new control feature).** Make each demo event export one compact, human-readable “why this was safe” card: forecast and uncertainty; required and confirmed kW; number excluded by each rule; the lowest SOC lower-bound margin; maximum turns; stale/unreachable device count; stop/abort status; and a hash-linked list of receipts. The card must be generated from the same event log used by the dashboard, not typed by hand. A judge, household representative or future DISCOM engineer can then replay one decision and independently see *why* each home was included or refused. This makes the safety envelope tangible, distinguishes BrownIn from a generic VPP dashboard, and remains fully within a software-only prototype.
+
+**Pilot-readiness scorecard (P1).** Show three gates as red/amber/green rather than implying readiness: (a) controller evidence—state-machine and failure tests pass; (b) device evidence—specific inverter model has isolated-lab results; (c) operating evidence—shadow-mode telemetry quality and forecast coverage meet thresholds. The only permitted current status is green for simulation/controller checks and red or unknown for real-device/field checks. This visual honesty is likely more persuasive than adding machine learning.
 
 **User stories (one per actor, each testable):**
 
@@ -178,6 +195,10 @@ The household side is an emulator in the prototype; only the commands, telemetry
 | `receipt` | id, dispatch\_id, kwh\_shifted, minutes, soc\_before, soc\_after, turns\_after, signature |
 | `consent` | home\_id, version, accepted\_at, skip\_count |
 
+**Add these fields before persistence is wired:** `event.version`, `event.abort_reason`, `event.created_at`, `event.closed_at`; `dispatch.command_id`, `dispatch.expires_at`, `dispatch.ack_seq`, `dispatch.relay_confirmed_at`, `dispatch.idempotency_key`; `telemetry.gateway_received_at`, `telemetry.sequence`, `telemetry.quality`, `telemetry.command_id`; `receipt.metered_kwh`, `receipt.measurement_quality`, `receipt.previous_hash`, `receipt.created_at`; and an append-only `audit_log` with actor, action, reason code, correlation ID and payload hash. Store household identity separately from operational data; the dashboard and exported fairness view use pseudonymous IDs.
+
+**Event state machine (normative):** `draft → proposed → approved → running → closed`, with `aborted` reachable from `draft`, `proposed`, `approved` or `running`. `closed` and `aborted` are terminal. The controller alone can move `approved → running` after the first confirmed relay-open report. The API must return `409 Conflict` for an illegal transition, `202 Accepted` for an abort still awaiting device confirmations, and the same result for a repeated request with the same idempotency key. The UI may show a proposed action, but it must not present a device as dispatched before confirmation.
+
 **API contract** (all JSON, versioned `/api/v1`):
 
 | Method and path | Purpose |
@@ -247,6 +268,12 @@ None of these come from a measured Indian feeder. We have not found public feede
 3. Medical, skipped and non-enrolled homes are never dispatched, under every policy.
 4. The turn cap is never exceeded (tested at cap 2 and 70% enrolment).
 5. Ledger energy does not exceed battery throughput times efficiency.
+
+**Validation gaps that must be made explicit in the next results revision.** Report a 95% confidence interval or percentile band for every monthly result, not only a mean across 100 trials. Use paired seeds for policy comparisons and publish the seed list, parameter file and a machine-readable results schema. Add a deterministic event replay fixture so a viewer can trace one decision from forecast to eligibility reason, acknowledgement, meter reading, release and receipt.
+
+The next model revision should test correlations rather than only independent random failures: low SOC coinciding with a hot evening, clustered skips after a prior bad event, a common gateway outage, biased SOC error, delayed acknowledgements, transformer-meter bias, and a deficit that persists after all three waves. It must also distinguish **power adequacy** (confirmed kW versus deficit) from **energy adequacy** (safe kWh through the event plus reserve). If multi-day SOC and rebound remain absent, label every result as a *single-event / reset-SOC sensitivity result* rather than a monthly operational forecast.
+
+**Measurement and verification for a future shadow mode.** Pre-register the comparison before collecting data: event eligibility rule, baseline window, primary outcome, exclusions, meter quality threshold and how missing data are handled. Retain raw transformer-meter intervals, command/ACK/release logs and receipt hashes. Estimate avoided interruption from matched no-control events or an agreed counterfactual, never from controller intent alone. This is how the prototype can move from “simulation works” to a credible pilot measurement plan.
 
 **Week 2 additions:** relay-closes-on-gateway-loss test; recharge rebound and multi-day SOC carry-over (**not modelled in v2**, so SOC resets to about 0.92 at each event); a sensitivity sweep on the three assumptions that matter most.
 
