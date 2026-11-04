@@ -17,3 +17,4 @@ scenarios/sensitivity.json
 agent_state.json
 notify.log
 .kilo/
+designs/
