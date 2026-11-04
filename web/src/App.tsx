@@ -1,107 +1,36 @@
 import React, { useEffect, useState } from 'react';
-import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
+import './App.css';
 
 const API = 'http://localhost:8000';
+type EventState = { status?: string; relief_kw?: number; deficit_kw?: number };
+type Proposal = { homes?: number; target_kw?: number; expected_relief_kw?: number; status?: string };
+type Receipt = { dispatch_id?: string };
+const feeders = [['F-12', 'Shivaji Nagar', 'High risk', 'danger'], ['F-08', 'Khadki East', 'High risk', 'danger'], ['F-21', 'Market Road', 'Medium risk', 'warning'], ['F-03', 'Ramtekdi', 'Medium risk', 'warning'], ['F-17', 'Anand Colony', 'Low risk', 'safe'], ['F-09', 'Railway Quarters', 'Low risk', 'safe']];
+const pastEvents = [['11 Oct', '19:45–20:50', '41 kW', '188', 'Avoided', 'safe'], ['08 Oct', '20:10–21:20', '56 kW', '201', 'Tripped', 'danger'], ['05 Oct', '19:30–20:40', '38 kW', '174', 'Avoided', 'safe']];
 
 export default function App() {
-  const [dark, setDark] = useState(false);
-  const [state, setState] = useState<any>(null);
-  const [proposal, setProposal] = useState<any>(null);
-  const [receipts, setReceipts] = useState<any[]>([]);
-
-  useEffect(() => {
-    const load = async () => {
-      const s = await fetch(`${API}/events/E-001/state`).then(r=>r.json()).catch(()=>({status:'draft',relief_kw:0}));
-      setState(s);
-      const p = await fetch(`${API}/events/E-001/proposal`).then(r=>r.json()).catch(()=>null);
-      setProposal(p);
-      const r = await fetch(`${API}/receipts`).then(r=>r.json()).catch(()=>({receipts:[]}));
-      setReceipts(r.receipts||[]);
-    };
-    load(); const t=setInterval(load,5000); return ()=>clearInterval(t);
-  }, []);
-
-  const t = dark ? darkTheme : lightTheme;
-  return (
-    <div style={{...t.root}}>
-      <header style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:24}}>
-        <h1 style={{margin:0,fontSize:20,fontWeight:600}}>BrownIn — DISCOM Dashboard</h1>
-        <button onClick={()=>setDark(!dark)} style={t.toggle}>{dark?'Light mode':'Dark mode'}</button>
-      </header>
-
-      <section style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:16,marginBottom:24}}>
-        <Card t={t} title="Forecast deficit" value="30 kW" />
-        <Card t={t} title="Status" value={state?.status ?? 'draft'} />
-        <Card t={t} title="Relief" value={`${state?.relief_kw ?? 0} kW`} />
-      </section>
-
-      <section style={{display:'grid',gridTemplateColumns:'2fr 1fr',gap:16,marginBottom:24}}>
-        <Panel t={t} title="Live relief vs deficit">
-          <ResponsiveContainer width="100%" height={240}>
-            <LineChart data={[{t:0,relief:0,deficit:30},{t:1,relief:29.8,deficit:30}]}>
-              <XAxis dataKey="t" stroke={t.muted}/><YAxis stroke={t.muted}/>
-              <Tooltip/><Line type="monotone" dataKey="relief" stroke="#16a34a" strokeWidth={2}/>
-              <Line type="monotone" dataKey="deficit" stroke="#dc2626" strokeWidth={2}/>
-            </LineChart>
-          </ResponsiveContainer>
-        </Panel>
-        <Panel t={t} title="Actions">
-          <button style={t.btnPrimary}>Approve</button>
-          <button style={t.btnDanger}>Abort</button>
-        </Panel>
-      </section>
-
-      {proposal && (
-        <Panel t={t} title="Proposal">
-          <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:12}}>
-            <Stat t={t} label="Homes" value={proposal.homes}/>
-            <Stat t={t} label="Target kW" value={proposal.target_kw}/>
-            <Stat t={t} label="Expected relief" value={proposal.expected_relief_kw}/>
-            <Stat t={t} label="Status" value={proposal.status}/>
-          </div>
-        </Panel>
-      )}
-
-      <Panel t={t} title="Receipts">
-        <table style={{width:'100%',borderCollapse:'collapse',fontSize:13}}>
-          <thead><tr><th style={t.th}>Dispatch</th><th style={t.th}>kWh shifted</th><th style={t.th}>Minutes</th><th style={t.th}>SOC before</th><th style={t.th}>SOC after</th></tr></thead>
-          <tbody>
-            {receipts.length===0 && <tr><td style={t.td} colSpan={5}>No receipts yet</td></tr>}
-            {receipts.map((r:any,i:number)=>(
-              <tr key={i}><td style={t.td}>{r.dispatch_id}</td><td style={t.td}>{r.kwh_shifted}</td><td style={t.td}>{r.minutes}</td><td style={t.td}>{r.soc_before}</td><td style={t.td}>{r.soc_after}</td></tr>
-            ))}
-          </tbody>
-        </table>
-      </Panel>
-    </div>
-  );
+  const [state, setState] = useState<EventState>({ status: 'proposed', relief_kw: 29.8, deficit_kw: 30 });
+  const [proposal, setProposal] = useState<Proposal>({ homes: 230, expected_relief_kw: 52, status: 'proposed' });
+  const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [selected, setSelected] = useState('F-12');
+  const [action, setAction] = useState<'ready' | 'approved' | 'aborted'>('ready');
+  useEffect(() => { const load = async () => { const [s, p, r] = await Promise.all([fetch(`${API}/events/E-001/state`).then(x => x.json()).catch(() => null), fetch(`${API}/events/E-001/proposal`).then(x => x.json()).catch(() => null), fetch(`${API}/receipts`).then(x => x.json()).catch(() => null)]); if (s) setState(s); if (p) setProposal(p); if (r?.receipts) setReceipts(r.receipts); }; load(); const timer = window.setInterval(load, 5000); return () => window.clearInterval(timer); }, []);
+  const approve = async () => { await fetch(`${API}/events/E-001/approve`, { method: 'POST' }).catch(() => null); setAction('approved'); setState(s => ({ ...s, status: 'approved' })); };
+  const abort = async () => { await fetch(`${API}/events/E-001/abort`, { method: 'POST' }).catch(() => null); setAction('aborted'); setState(s => ({ ...s, status: 'aborted', relief_kw: 0 })); };
+  const eventStatus = action === 'approved' ? 'Event approved' : action === 'aborted' ? 'Plan stopped' : 'Ready';
+  return <div className="app-shell">
+    <aside className="sidebar"><div className="brand"><Mark /><span>BrownIn</span></div><nav><NavIcon icon="grid" label="Operations" active /><NavIcon icon="home" label="Households" /><NavIcon icon="calendar" label="Events" /><NavIcon icon="tools" label="Field work" /></nav><div className="operator"><div className="avatar">AK</div><div><b>Anita Kulkarni</b><small>Control room</small></div></div></aside>
+    <main className="workspace"><header className="page-header"><div><p className="eyebrow">MONDAY, 14 OCTOBER · PUNE NORTH</p><h1>Feeder {selected}: Evening plan</h1></div><div className="live"><i /> Live data · 18:12</div></header>
+      <section className="summary-cards"><Summary tone="risk" label="Evening risk" value="HIGH" foot="Action needed" icon="alert" /><Summary label="Flexibility ready" value="62" unit="kW" foot="12 kW above need" /><Summary label="Enrolled and ready" value="214" unit="homes" foot="93% available tonight" /><Summary label="This month" value="4" unit="of 10" foot="Events avoided" /></section>
+      <section className="planning-grid"><section className="feeders panel"><div className="panel-heading"><div><p className="eyebrow">NETWORK</p><h2>Feeders</h2></div><button className="outline">All areas⌄</button></div><div className="feeder-list">{feeders.map(([id, name, risk, tone]) => <button className={`feeder ${selected === id ? 'selected' : ''}`} key={id} onClick={() => setSelected(id)}><span className={`risk-dot ${tone}`} /><span><b>{id} · {name}</b><small>{risk}</small></span><span className="chevron">›</span></button>)}</div></section>
+        <section className="forecast panel"><div className="panel-heading"><div><p className="eyebrow">TONIGHT · 17:00–23:00</p><h2>Forecast net load vs available supply <small>(kW)</small></h2></div><span className="confidence">ⓘ &nbsp;85% confidence</span></div><ForecastChart /></section>
+        <section className="recommendation panel"><div className="status-line"><p className="eyebrow">RECOMMENDED ACTION</p><span className={action === 'aborted' ? 'bad-status' : 'ready-status'}><i /> {eventStatus}</span></div><h2>Tonight’s plan</h2><div className="deficit"><strong>{proposal.expected_relief_kw ?? 52}</strong><span>kW deficit<br /><small>19:30–21:30</small></span></div><ul className="plan-details"><li><Icon name="home" /> Dispatch <b>~{proposal.homes ?? 230} homes</b> in 2 waves</li><li><Icon name="grid" /> Forecast confidence <b>85%</b></li><li><Icon name="alert" /> Fallback: standard feeder trip</li></ul>{action === 'ready' ? <button className="approve" onClick={approve}><span>✓</span> Approve event</button> : <button className={action === 'approved' ? 'approved' : 'aborted'} onClick={action === 'approved' ? abort : undefined}>{action === 'approved' ? 'Stop event' : 'Event aborted'}</button>}<p className="note">ⓘ &nbsp;Households can still skip. Final count updates live.</p></section></section>
+      <section className="events panel"><div className="panel-heading"><div><p className="eyebrow">PERFORMANCE</p><h2>Last 7 events</h2></div><button className="outline">View all events&nbsp; ›</button></div><div className="table-wrap"><table><thead><tr><th>Date</th><th>Window</th><th>Need</th><th>Homes</th><th>Outcome</th></tr></thead><tbody>{pastEvents.map(row => <tr key={row[0]}>{row.slice(0, 4).map(cell => <td key={cell}>{cell}</td>)}<td><span className={`pill ${row[5]}`}>{row[5] === 'safe' ? '✓  Avoided' : '⚠  Tripped'}</span></td></tr>)}</tbody></table></div></section>
+      {(receipts.length > 0 || state.status === 'running') && <section className="receipts panel"><div className="panel-heading"><div><p className="eyebrow">AUDIT TRAIL</p><h2>Live relief: {state.relief_kw ?? 0} / {state.deficit_kw ?? 30} kW</h2></div></div><p>{receipts.length ? `${receipts.length} delivery receipts are ready for settlement.` : 'Receipts will appear as dispatches complete.'}</p></section>}</main>
+  </div>;
 }
-
-const lightTheme:any = {
-  root:{fontFamily:'Inter,system-ui,sans-serif',background:'#f7f9fc',color:'#1a2332',minHeight:'100vh',padding:24},
-  toggle:{background:'#1a2332',color:'#fff',border:'none',borderRadius:8,padding:'8px 14px',cursor:'pointer',fontWeight:500},
-  card:{background:'#fff',borderRadius:12,padding:16,border:'1px solid #e3e8f0',boxShadow:'0 1px 3px rgba(0,0,0,0.04)'},
-  panel:{background:'#fff',borderRadius:12,padding:16,border:'1px solid #e3e8f0',boxShadow:'0 1px 3px rgba(0,0,0,0.04)',marginBottom:16},
-  muted:'#64748b', th:{textAlign:'left' as const,padding:'8px 4px',borderBottom:'1px solid #e3e8f0',color:'#64748b',fontWeight:500},
-  td:{padding:'8px 4px',borderBottom:'1px solid #f1f5f9'}, btnPrimary:{background:'#16a34a',color:'#fff',border:'none',borderRadius:8,padding:'10px 16px',fontWeight:600,cursor:'pointer',marginRight:8},
-  btnDanger:{background:'#dc2626',color:'#fff',border:'none',borderRadius:8,padding:'10px 16px',fontWeight:600,cursor:'pointer'}
-};
-const darkTheme:any = {
-  root:{fontFamily:'Inter,system-ui,sans-serif',background:'#0b1220',color:'#e6edf3',minHeight:'100vh',padding:24},
-  toggle:{background:'#e6edf3',color:'#0b1220',border:'none',borderRadius:8,padding:'8px 14px',cursor:'pointer',fontWeight:500},
-  card:{background:'#121a2b',borderRadius:12,padding:16,border:'1px solid #1f2a40'},
-  panel:{background:'#121a2b',borderRadius:12,padding:16,border:'1px solid #1f2a40',marginBottom:16},
-  muted:'#8892a0', th:{textAlign:'left' as const,padding:'8px 4px',borderBottom:'1px solid #1f2a40',color:'#8892a0',fontWeight:500},
-  td:{padding:'8px 4px',borderBottom:'1px solid #141c2e'}, btnPrimary:{background:'#3ddc84',color:'#0b1220',border:'none',borderRadius:8,padding:'10px 16px',fontWeight:600,cursor:'pointer',marginRight:8},
-  btnDanger:{background:'#ff5c5c',color:'#0b1220',border:'none',borderRadius:8,padding:'10px 16px',fontWeight:600,cursor:'pointer'}
-};
-
-function Card({t,title,value}:{t:any;title:string;value:any}) {
-  return <div style={t.card}><div style={{fontSize:12,opacity:0.6,marginBottom:6}}>{title}</div><div style={{fontSize:24,fontWeight:600}}>{value}</div></div>;
-}
-function Panel({t,title,children}:{t:any;title:string;children:any}) {
-  return <div style={t.panel}><div style={{fontSize:14,fontWeight:600,marginBottom:12}}>{title}</div>{children}</div>;
-}
-function Stat({t,label,value}:{t:any;label:string;value:any}) {
-  return <div><div style={{fontSize:11,opacity:0.6}}>{label}</div><div style={{fontSize:18,fontWeight:600}}>{value}</div></div>;
-}
+function Mark() { return <span className="mark"><i /><i /><i /><i /></span>; }
+function Icon({ name }: { name: string }) { return <span className={`icon ${name}`}>{name === 'alert' ? '△' : name === 'home' ? '⌂' : '⊞'}</span>; }
+function NavIcon({ icon, label, active = false }: { icon: string; label: string; active?: boolean }) { return <a className={active ? 'active' : ''} href={`#${icon}`}><Icon name={icon} />{label}</a>; }
+function Summary({ label, value, unit, foot, tone, icon }: { label: string; value: string; unit?: string; foot: string; tone?: string; icon?: string }) { return <article className={`summary ${tone ?? ''}`}><span>{label}</span><h2>{value} {unit && <small>{unit}</small>}</h2><p>{icon === 'alert' && '△ '}{foot}</p></article>; }
+function ForecastChart() { return <div className="chart"><svg viewBox="0 0 690 275" role="img" aria-label="Forecast load rises above available supply during deficit window"><rect className="deficit-window" x="348" y="35" width="190" height="190" /><text x="365" y="60">DEFICIT WINDOW</text><g className="grid-lines"><path d="M50 55H650M50 110H650M50 165H650M50 220H650" /></g><path className="supply-line" d="M50 160 C170 154 220 143 300 138 C395 128 475 138 650 154" /><path className="load-line" d="M50 208 C150 195 210 165 280 130 C340 98 380 76 430 88 C492 101 500 153 550 183 C592 202 620 209 650 218" /><g className="axis-labels"><text x="25" y="58">180</text><text x="25" y="113">140</text><text x="25" y="168">100</text><text x="33" y="223">60</text><text x="48" y="248">17:00</text><text x="154" y="248">18:00</text><text x="259" y="248">19:00</text><text x="367" y="248">20:00</text><text x="475" y="248">21:00</text><text x="560" y="248">22:00</text><text x="640" y="248">23:00</text></g></svg><div className="legend"><span><i className="load-key" />Forecast net load</span><span><i className="supply-key" />Available supply</span></div></div>; }
