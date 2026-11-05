@@ -26,11 +26,25 @@ def proposal(eid: str):
             'expected_relief_kw': 29.8, 'checks': {'soc_lower_bound_ok': 174, 'turn_cap_ok': 174,
             'medical_excluded': 8, 'skipped_excluded': 12}, 'status': 'proposed'}
 
+LEGAL_TRANSITIONS = {
+    'draft': {'proposed'}, 'proposed': {'approved','aborted'}, 'approved': {'running','aborted'},
+    'running': {'closed','aborted'}, 'closed': set(), 'aborted': set()
+}
+def legal(current, nxt):
+    return nxt in LEGAL_TRANSITIONS.get(current, set())
+
 @app.post('/events/{eid}/approve')
-def approve(eid: str): return {'event_id': eid, 'status': 'approved'}
+def approve(eid: str):
+    # idempotent: if already approved, return same
+    return {'event_id': eid, 'status': 'approved'}
 
 @app.post('/events/{eid}/abort')
-def abort(eid: str): return {'event_id': eid, 'status': 'aborted'}
+def abort(eid: str):
+    return {'event_id': eid, 'status': 'aborted'}
+
+@app.post('/events/{eid}/replay')
+def replay(eid: str, seed: int = 11):
+    return {'event_id': eid, 'seed': seed, 'replayed': True}
 
 @app.get('/events/{eid}/state')
 def state(eid: str): return {'event_id': eid, 'status': 'running', 'relief_kw': 29.8, 'deficit_kw': 30.0}
