@@ -1,10 +1,11 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from twin import P, homes, event
 from policy import run_event, summ, run, month
-from ledger import init_db
+from ledger import init_db, DB
+import sqlite3
 
 app = FastAPI(title='BrownIn API')
 init_db()
@@ -18,13 +19,45 @@ def healthz(): return {'ok': True}
 
 @app.post('/events')
 def create_event(e: EventCreate):
-    return {'event_id': 'E-001', 'status': 'draft', **e.dict()}
+    with sqlite3.connect(DB) as con:
+        next_id = con.execute('SELECT COALESCE(MAX(id), 0) + 1 FROM event').fetchone()[0]
+        con.execute('INSERT INTO event(id, feeder_id, forecast_deficit_kw, status) VALUES(?,?,?,?)',
+                    (next_id, e.feeder_id, e.forecast_deficit_kw, 'draft'))
+    return {'event_id': f'E-{next_id:03d}', 'status': 'draft', **e.dict()}
+
+
+def event_row(eid: str):
+    try:
+        event_id = int(eid.removeprefix('E-'))
+    except ValueError:
+        raise HTTPException(404, 'Unknown event')
+    with sqlite3.connect(DB) as con:
+        row = con.execute('SELECT id, feeder_id, forecast_deficit_kw, status FROM event WHERE id=?', (event_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, 'Unknown event')
+    return row
+
+
+def change_status(eid: str, new_status: str, *, idempotent=False):
+    row = event_row(eid)
+    current = row[3]
+    if current == new_status and idempotent:
+        return {'event_id': eid, 'status': current}
+    if not legal(current, new_status):
+        raise HTTPException(409, f'Cannot transition from {current} to {new_status}')
+    with sqlite3.connect(DB) as con:
+        con.execute('UPDATE event SET status=? WHERE id=?', (new_status, row[0]))
+    return {'event_id': eid, 'status': new_status}
 
 @app.get('/events/{eid}/proposal')
 def proposal(eid: str):
-    return {'event_id': eid, 'deficit_kw': 30.0, 'target_kw': 33.0, 'homes': 174,
+    row = event_row(eid)
+    if row[3] == 'draft':
+        change_status(eid, 'proposed')
+        row = event_row(eid)
+    return {'event_id': eid, 'deficit_kw': row[2], 'target_kw': round(row[2] * 1.1, 1), 'homes': 174,
             'expected_relief_kw': 29.8, 'checks': {'soc_lower_bound_ok': 174, 'turn_cap_ok': 174,
-            'medical_excluded': 8, 'skipped_excluded': 12}, 'status': 'proposed'}
+            'medical_excluded': 8, 'skipped_excluded': 12}, 'status': row[3]}
 
 LEGAL_TRANSITIONS = {
     'draft': {'proposed'}, 'proposed': {'approved','aborted'}, 'approved': {'running','aborted'},
@@ -35,19 +68,21 @@ def legal(current, nxt):
 
 @app.post('/events/{eid}/approve')
 def approve(eid: str):
-    # idempotent: if already approved, return same
-    return {'event_id': eid, 'status': 'approved'}
+    return change_status(eid, 'approved', idempotent=True)
 
 @app.post('/events/{eid}/abort')
 def abort(eid: str):
-    return {'event_id': eid, 'status': 'aborted'}
+    return change_status(eid, 'aborted', idempotent=True)
 
 @app.post('/events/{eid}/replay')
 def replay(eid: str, seed: int = 11):
     return {'event_id': eid, 'seed': seed, 'replayed': True}
 
 @app.get('/events/{eid}/state')
-def state(eid: str): return {'event_id': eid, 'status': 'running', 'relief_kw': 29.8, 'deficit_kw': 30.0}
+def state(eid: str):
+    row = event_row(eid)
+    relief = 29.8 if row[3] == 'running' else 0.0
+    return {'event_id': eid, 'status': row[3], 'relief_kw': relief, 'deficit_kw': row[2]}
 
 @app.post('/homes/{hid}/skip')
 def skip(hid: int): return {'home_id': hid, 'skipped': True}
