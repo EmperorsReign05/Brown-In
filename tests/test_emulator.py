@@ -9,3 +9,9 @@ def test_relay_closes_on_gateway_loss():
     g.fail()
     assert g.relay_state == 'closed'
     assert g.is_closed_on_loss()
+
+
+def test_zero_reach_refuses_command_without_changing_relay():
+    g = Gateway(1, reach=0)
+    assert g.command(open_relay=True) is False
+    assert g.relay_state == 'closed'

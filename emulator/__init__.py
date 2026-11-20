@@ -1,7 +1,9 @@
 import time, random
 
 class Gateway:
-    def __init__(self, device_id, reach=0.9):
+    def __init__(self, device_id, reach=1.0):
+        if not 0 <= reach <= 1:
+            raise ValueError('reach must be between 0 and 1')
         self.device_id = device_id
         self.reach = reach
         self.relay_state = 'closed'
@@ -9,6 +11,7 @@ class Gateway:
         self.online = True
     def command(self, open_relay=True):
         if not self.online: return False
+        if self.reach == 0: return False
         if random.random() > self.reach: return False
         self.relay_state = 'open' if open_relay else 'closed'
         return True
