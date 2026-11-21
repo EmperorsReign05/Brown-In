@@ -14,7 +14,9 @@ venv/
 Thumbs.db
 scenarios/results.json
 scenarios/sensitivity.json
+scenarios/forecast_benchmark.json
 agent_state.json
 notify.log
 .kilo/
 designs/
+brownin-chat.md
