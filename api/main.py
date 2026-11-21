@@ -1,14 +1,19 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from twin import P, homes, event
 from policy import run_event, summ, run, month
 from ledger import init_db, DB
+from forecasts import benchmark
+from auth import issue_demo_token, read_only_token
 import sqlite3
 
 app = FastAPI(title='BrownIn API')
 init_db()
+origins = [origin.strip() for origin in os.getenv('ALLOWED_ORIGINS', 'http://localhost:5173').split(',') if origin.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False, allow_methods=['GET', 'POST'], allow_headers=['Content-Type', 'Authorization'])
 
 class EventCreate(BaseModel):
     feeder_id: str = 'F1'
@@ -17,8 +22,18 @@ class EventCreate(BaseModel):
 @app.get('/healthz')
 def healthz(): return {'ok': True}
 
+@app.post('/auth/demo')
+def demo_login():
+    if os.getenv('DEMO_MODE', '1') != '1':
+        raise HTTPException(404, 'Demo login is disabled')
+    return {'access_token': issue_demo_token(), 'token_type': 'bearer', 'role': 'read_only', 'display_name': 'Demo operator'}
+
+@app.get('/forecast/benchmark')
+def forecast_benchmark():
+    return benchmark().as_dict()
+
 @app.post('/events')
-def create_event(e: EventCreate):
+def create_event(e: EventCreate, _: None = Depends(read_only_token)):
     with sqlite3.connect(DB) as con:
         next_id = con.execute('SELECT COALESCE(MAX(id), 0) + 1 FROM event').fetchone()[0]
         con.execute('INSERT INTO event(id, feeder_id, forecast_deficit_kw, status) VALUES(?,?,?,?)',
@@ -67,11 +82,11 @@ def legal(current, nxt):
     return nxt in LEGAL_TRANSITIONS.get(current, set())
 
 @app.post('/events/{eid}/approve')
-def approve(eid: str):
+def approve(eid: str, _: None = Depends(read_only_token)):
     return change_status(eid, 'approved', idempotent=True)
 
 @app.post('/events/{eid}/abort')
-def abort(eid: str):
+def abort(eid: str, _: None = Depends(read_only_token)):
     return change_status(eid, 'aborted', idempotent=True)
 
 @app.post('/events/{eid}/replay')

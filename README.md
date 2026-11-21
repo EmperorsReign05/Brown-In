@@ -20,7 +20,17 @@ python brownin_v2.py          # writes v2_results.json
 python brownin_v2.py selfcheck
 python scenarios/run.py
 python scenarios/sensitivity.py
+python scenarios/forecast_benchmark.py
 ```
+
+## Demo access
+
+`POST /auth/demo` returns a signed **read-only** demo credential when `DEMO_MODE=1`.
+It can be used for dashboard reads; using it on a write endpoint returns `403`.
+The API remains intentionally open for local, seeded demonstrations—this is not
+production authentication. `GET /forecast/benchmark` exposes the reproducible
+synthetic-history, chronological hold-out comparison between persistence and a
+small gradient-boosting model.
 
 ## Architecture
 See docs/architecture.mmd.
