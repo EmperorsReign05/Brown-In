@@ -19,4 +19,5 @@ agent_state.json
 notify.log
 .kilo/
 designs/
+__pycache__/
 brownin-chat.md
