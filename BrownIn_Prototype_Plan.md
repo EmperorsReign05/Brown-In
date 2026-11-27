@@ -688,3 +688,19 @@ Per the build-order rule (Part 4), ranks 1–4 should be complete before forecas
 - [JMK Research: standalone BESS tariffs discovered in 2025](https://jmkresearch.com/renewable-sector-published-reports/viability-of-standalone-battery-energy-storage-tariffs-discovered-in-2025/) and [energy-storage.news: India's storage market in 2025](https://www.energy-storage.news/indias-energy-storage-market-in-2025-from-tenders-to-scaled-deployment/): tender tariffs of ₹1.48–2.85 lakh per MW per month.
 - [Energy Central: virtual power plants and India's rooftops](https://www.energycentral.com/energy-biz/post/virtual-power-plants-how-india-s-rooftops-could-power-the-future-zWcPwOZfEEfd4BR) and [Smart Energy: Tesla virtual power project](https://www.smart-energy.com/industry-sectors/finance-investment/tesla-developing-australias-largest-virtual-power-project/): VPP prior art.
 
+
+## Changes made (implementation)
+- Removed tracked `__pycache__`/`.pyc` files from git index and pushed cleanup commit.
+- Hardened event status transitions with transactional, row-conditioned updates to prevent races/double-approve.
+- Added context.md sections for submission readiness and deep implementation gaps/edge cases.
+
+## Remaining tasks
+- [ ] Implement idempotency keys and replay semantics across write endpoints
+- [ ] Add illegal-transition and concurrency tests for event lifecycle
+- [ ] Add safety envelope boundary tests and structured rejection reason codes
+- [ ] Implement fairness ledger hash chain + verification command
+- [ ] Implement deterministic offline replay + duplicate suppression
+- [ ] Add cold-start forecast fallback and metrics
+- [ ] Add dashboard empty/loading/error states and judge KPIs
+- [ ] Add pre-commit hook to block generated artifacts
+- [ ] Capture screenshots/video and package submission assets
