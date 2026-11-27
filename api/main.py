@@ -60,8 +60,13 @@ def change_status(eid: str, new_status: str, *, idempotent=False):
         return {'event_id': eid, 'status': current}
     if not legal(current, new_status):
         raise HTTPException(409, f'Cannot transition from {current} to {new_status}')
-    with sqlite3.connect(DB) as con:
-        con.execute('UPDATE event SET status=? WHERE id=?', (new_status, row[0]))
+    with sqlite3.connect(DB, timeout=5, isolation_level=None) as con:
+        con.execute('BEGIN IMMEDIATE')
+        cur = con.execute('UPDATE event SET status=? WHERE id=? AND status=?', (new_status, row[0], current))
+        if cur.rowcount != 1:
+            con.execute('ROLLBACK')
+            raise HTTPException(409, f'Cannot transition from {current} to {new_status}')
+        con.execute('COMMIT')
     return {'event_id': eid, 'status': new_status}
 
 @app.get('/events/{eid}/proposal')
