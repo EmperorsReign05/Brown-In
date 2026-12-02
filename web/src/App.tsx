@@ -1,38 +1,140 @@
-import React, { useEffect, useState } from 'react';
-import { Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import React, { useEffect, useRef, useState } from 'react';
+import { Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import './App.css';
 
-const API = 'http://localhost:8000';
-type EventState = { status?: string; relief_kw?: number; deficit_kw?: number };
-type Proposal = { homes?: number; target_kw?: number; expected_relief_kw?: number; status?: string };
-type Receipt = { dispatch_id?: string };
-const feeders = [['F-12', 'Shivaji Nagar', 'High risk', 'danger'], ['F-08', 'Khadki East', 'High risk', 'danger'], ['F-21', 'Market Road', 'Medium risk', 'warning'], ['F-03', 'Ramtekdi', 'Medium risk', 'warning'], ['F-17', 'Anand Colony', 'Low risk', 'safe'], ['F-09', 'Railway Quarters', 'Low risk', 'safe']];
-const pastEvents = [['11 Oct', '19:45–20:50', '41 kW', '188', 'Avoided', 'safe'], ['08 Oct', '20:10–21:20', '56 kW', '201', 'Tripped', 'danger'], ['05 Oct', '19:30–20:40', '38 kW', '174', 'Avoided', 'safe']];
+const API = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+type Data = Record<string, any>;
+type View = 'Operations' | 'Households' | 'Field Work' | 'Audit & Limits';
+const views: View[] = ['Operations', 'Households', 'Field Work', 'Audit & Limits'];
+const reasons: Record<string, [string, string]> = {
+  MEDICAL_PROTECTED: ['Medical protection is permanent. Your home cannot be dispatched.', 'चिकित्सा सुरक्षा स्थायी है। आपके घर को शामिल नहीं किया जा सकता।'],
+  HOUSEHOLD_SKIPPED: ['You chose to skip. Your relay stays closed on grid supply.', 'आपने आज भाग नहीं लेने का निर्णय लिया है। आपका घर ग्रिड पर रहेगा।'],
+  LOW_SOC_RESERVE: ['Battery reserve is too low after allowing for uncertainty and the event duration.', 'अनिश्चितता और अवधि को ध्यान में रखते हुए बैटरी का सुरक्षित भंडार कम है।'],
+  TURN_CAP_REACHED: ['Your monthly participation limit has been reached.', 'इस महीने की भागीदारी सीमा पूरी हो चुकी है।'],
+  STALE_TELEMETRY: ['Battery telemetry is out of date. We cannot safely include your home.', 'बैटरी की जानकारी पुरानी है। आपके घर को सुरक्षित रूप से शामिल नहीं कर सकते।'],
+  NOT_ENROLLED: ['This home is an unbacked beneficiary and is not enrolled for dispatch.', 'यह घर बिना बैटरी वाला लाभार्थी है और डिस्पैच के लिए पंजीकृत नहीं है।'],
+  NOT_NEEDED: ['Your home is eligible; enough power has already been selected.', 'आपका घर पात्र है; पर्याप्त बिजली पहले ही चुनी जा चुकी है।'],
+  DISPATCHED: ['Your relay is confirmed open. The battery supplies your backed circuits.', 'आपका रिले खुला है। बैटरी आपके सुरक्षित सर्किट को बिजली दे रही है।'],
+  ELIGIBLE: ['Your home passes the safety checks and can be considered for an event.', 'आपका घर सुरक्षा जाँच में पात्र है और भाग ले सकता है।'],
+};
+const filters = [['All', ''], ['Dispatched', 'DISPATCHED'], ['Medical', 'MEDICAL_PROTECTED'], ['Low SOC', 'LOW_SOC_RESERVE'], ['Skipped', 'HOUSEHOLD_SKIPPED'], ['Stale', 'STALE_TELEMETRY'], ['Turn cap', 'TURN_CAP_REACHED']];
+const commissioning = [['consent', 'Consent recorded'], ['isolation', 'Circuit isolation checked'], ['relay_test', 'Fail-safe relay tested'], ['battery_check', 'Battery condition checked'], ['signoff', 'Commissioning signed off']];
+const number = (n: number | undefined, digits = 1) => n == null ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: digits });
+async function api(path: string, body?: Data) {
+  let response: Response;
+  try { response = await fetch(`${API}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000) }); }
+  catch { throw new Error('API offline or timed out. Start the FastAPI controller, then retry.'); }
+  const result = await response.json();
+  if (!response.ok) {
+    const detail = result.detail;
+    const error = new Error(typeof detail === 'string' ? detail : detail?.code || `Request rejected (${response.status})`);
+    Object.assign(error, { status: response.status, code: detail?.code }); throw error;
+  }
+  return result;
+}
 
 export default function App() {
-  const [state, setState] = useState<EventState>({ status: 'proposed', relief_kw: 29.8, deficit_kw: 30 });
-  const [proposal, setProposal] = useState<Proposal>({ homes: 230, expected_relief_kw: 52, status: 'proposed' });
-  const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [view, setView] = useState<View>('Operations');
   const [selected, setSelected] = useState('F-12');
-  const [action, setAction] = useState<'ready' | 'approved' | 'aborted'>('ready');
-  useEffect(() => { const load = async () => { const [s, p, r] = await Promise.all([fetch(`${API}/events/E-001/state`).then(x => x.json()).catch(() => null), fetch(`${API}/events/E-001/proposal`).then(x => x.json()).catch(() => null), fetch(`${API}/receipts`).then(x => x.json()).catch(() => null)]); if (s) setState(s); if (p) setProposal(p); if (r?.receipts) setReceipts(r.receipts); }; load(); const timer = window.setInterval(load, 5000); return () => window.clearInterval(timer); }, []);
-  const approve = async () => { await fetch(`${API}/events/E-001/approve`, { method: 'POST' }).catch(() => null); setAction('approved'); setState(s => ({ ...s, status: 'approved' })); };
-  const abort = async () => { await fetch(`${API}/events/E-001/abort`, { method: 'POST' }).catch(() => null); setAction('aborted'); setState(s => ({ ...s, status: 'aborted', relief_kw: 0 })); };
-  const eventStatus = action === 'approved' ? 'Event approved' : action === 'aborted' ? 'Plan stopped' : 'Ready';
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [filter, setFilter] = useState('');
+  const [search, setSearch] = useState('');
+  const [homeId, setHomeId] = useState('');
+  const [hindi, setHindi] = useState(false);
+  const [verification, setVerification] = useState<Data | null>(null);
+  const request = useRef(0);
+  const mounted = useRef(true);
+  const lock = useRef(false);
+  const currentFeeder = useRef(selected);
+  currentFeeder.current = selected;
+  async function load(feederId = selected) {
+    const version = ++request.current;
+    try {
+      const [feeders, homes, receipts, credits, faults, evidence] = await Promise.all([
+        api('/feeders'), api(`/homes?feeder_id=${feederId}`), api('/receipts'), api('/credits'), api('/faults'), api('/evidence'),
+      ]);
+      const feeder = feeders.feeders.find((f: Data) => f.id === feederId);
+      const eventId = feeder?.event_id;
+      const [state, proposal, safety] = eventId ? await Promise.all([api(`/events/${eventId}/state`), api(`/events/${eventId}/proposal`), api(`/events/${eventId}/safety-case`)]) : [null, null, null];
+      if (version !== request.current || !mounted.current) return;
+      setData({ feeders: feeders.feeders, feeder, homes: homes.homes, receipts: receipts.receipts, credits, faults: faults.tickets, evidence, eventId, state, proposal, safety }); setError('');
+    } catch (e) { if (version === request.current && mounted.current) setError((e as Error).message); }
+    finally { if (version === request.current && mounted.current) setLoading(false); }
+  }
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; request.current++; }; }, []);
+  useEffect(() => {
+    setData(null); setLoading(true); setHomeId(''); setNotice(''); setVerification(null);
+    void load(selected);
+    const timer = window.setInterval(() => { if (!lock.current) void load(selected); }, 5000);
+    return () => { window.clearInterval(timer); request.current++; };
+  }, [selected]);
+  async function act(work: () => Promise<any>, success: string) {
+    if (lock.current) return;
+    lock.current = true; setBusy(true); setError(''); setNotice('');
+    const feederId = selected;
+    try { await work(); if (currentFeeder.current === feederId) { setNotice(success); await load(feederId); } }
+    catch (e) { if (currentFeeder.current === feederId) { setError((e as Error).message); await load(feederId); setError((e as Error).message); } }
+    finally { lock.current = false; if (mounted.current) setBusy(false); }
+  }
+  const f = data?.feeder;
+  const state = data?.state;
+  const proposal = data?.proposal;
+  const eventId = data?.eventId;
+  const home = data?.homes.find((h: Data) => h.id === homeId);
+  const eventAction = (action: string) => act(() => api(`/events/${eventId}/${action}`, {}), `${action === 'step' ? 'Advanced the simulation' : `Event ${action} completed`}. [SIM]`);
+  const fault = (type: string, count: number) => act(async () => {
+    try { await api(`/events/${eventId}/inject-fault`, { type, count, home_id: null }); }
+    catch (e) { if (type !== 'medical_override' || (e as Data).status !== 403 || (e as Data).code !== 'MEDICAL_PROTECTED_IMMUTABLE') throw e; }
+  }, type === 'medical_override' ? 'HTTP 403: MEDICAL_PROTECTED_IMMUTABLE. Rejected attempt recorded in audit.' : 'Fault injected; relay state and repair queue updated. [SIM]');
+  const create = () => act(async () => { const e = await api('/events', { feeder_id: selected }); await api(`/events/${e.event_id}/proposal`); }, 'Event proposed from the live safety envelope. [SIM]');
+  const active = state && ['running', 'approved'].includes(state.status);
+  const points = state?.series?.length ? state.series : f?.forecast || [];
+  const visibleHomes = data?.homes.filter((h: Data) => (!filter || h.exclusion_reason === filter) && h.id.toLowerCase().includes(search.toLowerCase())) || [];
   return <div className="app-shell">
-    <aside className="sidebar"><div className="brand"><Mark /><span>BrownIn</span></div><nav><NavIcon icon="grid" label="Operations" active /><NavIcon icon="home" label="Households" /><NavIcon icon="calendar" label="Events" /><NavIcon icon="tools" label="Field work" /></nav><div className="operator"><div className="avatar">AK</div><div><b>Anita Kulkarni</b><small>Control room</small></div></div></aside>
-    <main className="workspace"><header className="page-header"><div><p className="eyebrow">MONDAY, 14 OCTOBER · PUNE NORTH</p><h1>Feeder {selected}: Evening plan</h1></div><div className="live"><i /> Live data · 18:12</div></header>
-      <section className="summary-cards"><Summary tone="risk" label="Evening risk" value="HIGH" foot="Action needed" icon="alert" /><Summary label="Flexibility ready" value="62" unit="kW" foot="12 kW above need" /><Summary label="Enrolled and ready" value="214" unit="homes" foot="93% available tonight" /><Summary label="This month" value="4" unit="of 10" foot="Events avoided" /></section>
-      <section className="planning-grid"><section className="feeders panel"><div className="panel-heading"><div><p className="eyebrow">NETWORK</p><h2>Feeders</h2></div><button className="outline">All areas⌄</button></div><div className="feeder-list">{feeders.map(([id, name, risk, tone]) => <button className={`feeder ${selected === id ? 'selected' : ''}`} key={id} onClick={() => setSelected(id)}><span className={`risk-dot ${tone}`} /><span><b>{id} · {name}</b><small>{risk}</small></span><span className="chevron">›</span></button>)}</div></section>
-        <section className="forecast panel"><div className="panel-heading"><div><p className="eyebrow">TONIGHT · 17:00–23:00</p><h2>Forecast net load vs available supply <small>(kW)</small></h2></div><span className="confidence">ⓘ &nbsp;85% confidence</span></div><ForecastChart /></section>
-        <section className="recommendation panel"><div className="status-line"><p className="eyebrow">RECOMMENDED ACTION</p><span className={action === 'aborted' ? 'bad-status' : 'ready-status'}><i /> {eventStatus}</span></div><h2>Tonight’s plan</h2><div className="deficit"><strong>{proposal.expected_relief_kw ?? 52}</strong><span>kW deficit<br /><small>19:30–21:30</small></span></div><ul className="plan-details"><li><Icon name="home" /> Dispatch <b>~{proposal.homes ?? 230} homes</b> in 2 waves</li><li><Icon name="grid" /> Forecast confidence <b>85%</b></li><li><Icon name="alert" /> Fallback: standard feeder trip</li></ul>{action === 'ready' ? <button className="approve" onClick={approve}><span>✓</span> Approve event</button> : <button className={action === 'approved' ? 'approved' : 'aborted'} onClick={action === 'approved' ? abort : undefined}>{action === 'approved' ? 'Stop event' : 'Event aborted'}</button>}<p className="note">ⓘ &nbsp;Households can still skip. Final count updates live.</p></section></section>
-      <section className="events panel"><div className="panel-heading"><div><p className="eyebrow">PERFORMANCE</p><h2>Last 7 events</h2></div><button className="outline">View all events&nbsp; ›</button></div><div className="table-wrap"><table><thead><tr><th>Date</th><th>Window</th><th>Need</th><th>Homes</th><th>Outcome</th></tr></thead><tbody>{pastEvents.map(row => <tr key={row[0]}>{row.slice(0, 4).map(cell => <td key={cell}>{cell}</td>)}<td><span className={`pill ${row[5]}`}>{row[5] === 'safe' ? '✓  Avoided' : '⚠  Tripped'}</span></td></tr>)}</tbody></table></div></section>
-      {(receipts.length > 0 || state.status === 'running') && <section className="receipts panel"><div className="panel-heading"><div><p className="eyebrow">AUDIT TRAIL</p><h2>Live relief: {state.relief_kw ?? 0} / {state.deficit_kw ?? 30} kW</h2></div></div><p>{receipts.length ? `${receipts.length} delivery receipts are ready for settlement.` : 'Receipts will appear as dispatches complete.'}</p></section>}</main>
+    <a className="skip-link" href="#main">Skip to content</a>
+    <aside className="sidebar"><div className="brand"><span className="mark" aria-hidden="true"><i /><i /><i /><i /></span>BrownIn</div>
+      <nav aria-label="Main navigation">{views.map(v => <button key={v} aria-current={view === v ? 'page' : undefined} className={view === v ? 'active' : ''} onClick={() => setView(v)}>{v}</button>)}</nav>
+      <p className="operator">[SIM] Synthetic feeder lab<br />Seeded, local control room</p>
+    </aside>
+    <main className="workspace" id="main"><header className="page-header"><div><h1>{view}</h1><p>Feeder {selected} · [SIM] Synthetic data, emulated relays</p></div><div className="header-controls"><label>Feeder<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}>{data?.feeders?.length ? data.feeders.map((x: Data) => <option key={x.id}>{x.id}</option>) : <option>{selected}</option>}</select></label><span className="live">{loading ? 'Connecting…' : error ? 'Attention needed' : 'SQLite connected'}</span></div></header>
+      {error && <div className="message error" role="alert">{error} <button disabled={busy} onClick={() => void load()}>Retry connection</button></div>}
+      {notice && <div className="message" role="status">{notice}</div>}
+      {loading && <p role="status">Loading feeder, household and event records…</p>}
+      {!loading && !data && <section className="panel block"><h2>Controller unavailable</h2><p>Start the API to load the feeder. Use Retry connection above.</p></section>}
+      {data && <>
+        {view === 'Operations' && <>
+          <section className="summary-cards"><Metric label="Feeder risk" value={f.risk} detail={`${number(f.deficit_kw)} kW forecast deficit`} /><Metric label="Safely available" value={`${number(f.available_kw)} kW`} detail={`${number(f.eligible_count, 0)} homes pass the envelope`} /><Metric label="Enrolled" value={number(f.enrolled_count, 0)} detail={`${number(f.home_count, 0)} homes in feeder`} /><Metric label="Confirmed relief" value={`${number(state?.relief_kw)} kW`} detail={state ? `${state.status} · wave ${number(state.wave, 0)}` : 'No event created'} /></section>
+          <section className="beneficiary"><h2>{number(active ? state.active_homes : proposal?.recruited_homes ?? 0, 0)} inverter homes {active ? 'shifted' : 'proposed'} <span aria-hidden="true">→</span> {number(active ? state.unbacked_neighbours_protected : proposal?.unbacked_neighbours_protected ?? 0, 0)} unbacked low-income neighbours {active ? 'kept on supply' : 'could be protected'}</h2><p>₹0 beneficiary cost · [SIM] All non-enrolled homes are modelled as unbacked beneficiaries; income is an assumption.</p></section>
+          <div className="ops-grid"><section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW</small></span><span>{number(x.enrolled_count, 0)} enrolled</span></button>)}</section>
+            <section className="panel forecast-panel"><h2>Load, supply & confirmed relief [SIM]</h2><p>{state?.series?.length ? 'Live controller steps, including staggered reconnection' : 'Seeded twin forecast · create an event to see closed-loop steps'}</p><LoadChart points={points} />{state?.rebound && <><h3>Post-event recharge rebound [SIM]</h3><ReboundChart points={state.rebound.curve} /></>}</section>
+            <section className="panel event-controls"><h2>{eventId || 'Evening plan'}</h2><p className="event-status">{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Refuse unsafe dispatch' : 'Dispatch recommended'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible homes</p><p>{number(proposal.expected_relief_kw)} kW expected · {number(proposal.deficit_kw)} kW deficit</p></>}
+              <div className="actions"><button disabled={busy || active} onClick={create}>Create / Propose Event</button><button className="primary" disabled={busy || !proposal || state?.status !== 'proposed' || proposal.recommended_action !== 'dispatch'} onClick={() => eventAction('approve')}>Approve Event</button><button disabled={busy || !active} onClick={() => eventAction('step')}>Step +15 min</button><button disabled={busy || !active} onClick={() => eventAction('close')}>Close Event</button><button className="danger" disabled={busy || !state || !['proposed', 'approved', 'running'].includes(state.status)} onClick={() => eventAction('abort')}>Emergency Abort</button></div>
+            </section></div>
+          <details className="panel block"><summary>Failure Theatre [SIM]</summary><p>Inject a fault and inspect confirmed relief, repair tickets, and the safety case.</p><div className="inline-actions"><button disabled={busy || !active} onClick={() => fault('gateway_loss', 15)}>Inject Gateway Loss (15 devices)</button><button disabled={busy || !eventId || !['proposed', 'approved', 'running'].includes(state?.status)} onClick={() => fault('stale_telemetry', 20)}>Inject Stale Telemetry (20 homes)</button><button disabled={busy || !eventId || !['proposed', 'approved', 'running'].includes(state?.status)} onClick={() => fault('medical_override', 1)}>Test Medical Override (Expect 403 Block)</button></div></details>
+          {proposal && <section className="panel block"><h2>Envelope exclusions</h2><dl className="exclusions">{Object.entries(proposal.exclusions).map(([code, count]) => <div key={code}><dt>{code.replaceAll('_', ' ')}</dt><dd>{number(count as number, 0)}</dd></div>)}</dl></section>}
+        </>}
+        {view === 'Households' && <><div className="toolbar"><label>Find household<input value={search} placeholder="Pseudonymous home ID" onChange={e => setSearch(e.target.value)} /></label><label>Filter<select value={filter} onChange={e => setFilter(e.target.value)}>{filters.map(([name, value]) => <option value={value} key={name}>{name}</option>)}</select></label><span>{number(visibleHomes.length, 0)} homes</span></div><div className="household-layout"><section className="panel home-list"><table><thead><tr><th>Home</th><th>Battery</th><th>Turns</th><th>Envelope reason</th></tr></thead><tbody>{visibleHomes.map((h: Data) => <tr key={h.id} className={h.id === homeId ? 'chosen' : ''}><td><button aria-pressed={h.id === homeId} onClick={() => setHomeId(h.id)}>{h.id}</button></td><td>{number(h.soc_est * 100)}%</td><td>{h.turns}</td><td>{h.exclusion_reason.replaceAll('_', ' ')}</td></tr>)}</tbody></table>{!visibleHomes.length && <p className="empty">No homes match these filters.</p>}</section>
+          <aside className="phone" aria-label="Household mobile preview" lang={hindi ? 'hi' : 'en'}>{home ? <><div className="phone-top"><b>BrownIn · {home.id}</b><button aria-pressed={hindi} onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिन्दी'}</button></div><p>[SIM] {hindi ? 'आपकी बैटरी' : 'Your battery'}</p><h2>{number(home.soc_est * 100)}%</h2><progress max={1} value={Math.max(0, home.soc_est)} aria-label={hindi ? 'बैटरी चार्ज' : 'Battery state of charge'} /><dl><div><dt>{hindi ? 'इस महीने की बारी' : 'Turns this month'}</dt><dd>{home.turns}</dd></div><div><dt>{hindi ? 'अर्जित क्रेडिट' : 'Earned credit'}</dt><dd>₹{number(home.credit, 2)}</dd></div></dl><section className="explanation"><h3>{hindi ? 'मुझे क्यों चुना या बाहर रखा गया?' : 'Why was I included / excluded?'}</h3><p>{(reasons[home.exclusion_reason] || reasons.ELIGIBLE)[hindi ? 1 : 0]}</p><code>{home.exclusion_reason}</code></section><section className="sms"><h3>SMS / WhatsApp {hindi ? 'पूर्वावलोकन' : 'preview'}</h3><p>{hindi ? `${home.id}: बैटरी ${number(home.soc_est * 100)}%। ${home.dispatched ? 'आपकी भागीदारी सक्रिय है। आप अभी छोड़ सकते हैं।' : 'आपकी ग्रिड आपूर्ति जुड़ी है।'}` : `${home.id}: Battery ${number(home.soc_est * 100)}%. ${home.dispatched ? 'Your participation is active. You can skip now.' : 'Your grid supply is connected.'}`}</p><small>{hindi ? 'केवल पूर्वावलोकन; संदेश नहीं भेजा गया।' : 'Preview only; no message sent.'}</small></section><button className="primary" disabled={busy || !!home.skipped} onClick={() => act(() => api(`/homes/${home.id}/skip`, {}), 'Household skip recorded; any active relay released immediately. [SIM]')}>{home.skipped ? (hindi ? 'आज छोड़ दिया' : 'Skipped tonight') : (hindi ? 'आज भाग नहीं लेना' : 'Skip Tonight')}</button></> : <div className="empty"><h2>Household preview</h2><p>Select a home to inspect its live reserve, credit and participation choice.</p></div>}</aside></div></>}
+        {view === 'Field Work' && <><section className="panel block"><h2>Commissioning checklist</h2><p>Checks persist to SQLite for the selected household. This is a simulated record, not physical test evidence.</p><label>Household<select value={homeId} onChange={e => setHomeId(e.target.value)}><option value="">Select a household</option>{data.homes.filter((h: Data) => h.enrolled).map((h: Data) => <option key={h.id}>{h.id}</option>)}</select></label>{home && <div className="checklist">{commissioning.map(([item, text]) => <label key={item}><input type="checkbox" disabled={busy} checked={!!home.commissioning[item]} onChange={e => act(() => api(`/homes/${home.id}/commissioning`, { item, checked: e.target.checked }), 'Commissioning check saved. [SIM]')} />{text}</label>)}</div>}</section><section className="panel block"><h2>Fault Queue</h2><p>Urgent repair tickets · synthetic gateway faults</p>{!data.faults.length ? <p className="empty">No gateway-loss tickets. Inject a fault in Operations to exercise the repair queue.</p> : <div className="table-wrap"><table><thead><tr><th>Home</th><th>Priority</th><th>Relay status</th><th>Repair target</th></tr></thead><tbody>{data.faults.map((t: Data) => <tr key={t.id}><td>{t.home_id}</td><td>{t.status}</td><td>{t.relay_state.toUpperCase()} (Fail-safe)</td><td>{t.repair_within_hours}h · {new Date(t.due_ts * 1000).toLocaleString()}</td></tr>)}</tbody></table></div>}</section></>}
+        {view === 'Audit & Limits' && <>
+          <section className="panel block"><div className="section-title"><h2>Safety Case + Replay [SIM]</h2><button disabled={!data.safety} onClick={() => download(data.safety, `${eventId}-safety-case.json`)}>Download JSON</button></div>{data.safety ? <><dl className="exclusions">{['seed', 'forecast_deficit_kw', 'confirmed_relief_kw', 'recommended_action', 'min_soc_margin', 'max_turns_after', 'failsafe_releases'].map(k => <div key={k}><dt>{k.replaceAll('_', ' ')}</dt><dd>{typeof data.safety[k] === 'number' ? number(data.safety[k], 3) : data.safety[k] ?? 'No dispatch yet'}</dd></div>)}</dl><details><summary>Full SQLite evidence & replay log</summary><pre>{JSON.stringify(data.safety, null, 2)}</pre></details>{state.rebound && <><h3>Reconnection rebound [SIM]</h3><p>Unstaggered peak {number(state.rebound.unstaggered_rebound_peak_kw)} kW · staggered peak {number(state.rebound.staggered_rebound_peak_kw)} kW</p><ReboundChart points={state.rebound.curve} /></>}</> : <p className="empty">Create and propose an event in Operations to generate its safety case.</p>}</section>
+          <section className="panel block"><h2>Fairness Counterfactual [SIM]</h2><p>Same seeded synthetic monthly trials for each policy. Turn Gini and blackout counts use separate axes.</p><div className="chart"><ResponsiveContainer width="100%" height={280}><BarChart data={data.evidence.counterfactual}><CartesianGrid vertical={false} /><XAxis dataKey="policy" /><YAxis yAxisId="gini" domain={[0, 1]} /><YAxis yAxisId="blackouts" orientation="right" /><Tooltip /><Legend /><Bar yAxisId="gini" dataKey="turn_gini" name="Turn Gini" fill="#216d60" /><Bar yAxisId="blackouts" dataKey="household_blackouts" name="Household Blackouts [SIM]" fill="#b84936" /></BarChart></ResponsiveContainer></div></section>
+          <section className="panel block"><div className="section-title"><h2>Receipts & Verification</h2><button disabled={busy} onClick={() => act(async () => { setVerification(await api('/receipts/verify')); }, 'Hash chain verification completed.')}>Verify Hash Chain</button></div>{verification && <p role="status" className={verification.valid ? '' : 'unsafe'}>{verification.valid ? 'VALID' : 'TAMPERING DETECTED'} · {number(verification.checked, 0)} receipts checked</p>}<p>[SIM] ₹{number(data.credits.total_credit, 2)} earned · {number(data.credits.total_kwh, 3)} kWh confirmed delivery</p>{data.receipts.length ? <div className="table-wrap"><table><thead><tr><th>Home</th><th>kWh</th><th>Minutes</th><th>Credit</th><th>Receipt hash</th></tr></thead><tbody>{data.receipts.map((r: Data) => <tr key={r.id}><td>{r.home_id}</td><td>{number(r.kwh_shifted, 3)}</td><td>{r.minutes}</td><td>₹{number(r.credit, 2)}</td><td><code title={r.receipt_hash}>{r.receipt_hash.slice(0, 16)}…</code></td></tr>)}</tbody></table></div> : <p className="empty">No delivery receipts yet. Step an approved event, then close it to settle confirmed energy.</p>}</section>
+          <section className="panel block"><h2>Pilot-Readiness Scorecard</h2><dl className="scorecard"><div><dt>Controller & Simulation Evidence</dt><dd>{data.evidence.scorecard.controller} · <a href={`${API}/evidence`} target="_blank" rel="noreferrer">Invariant / API check evidence</a></dd></div><div><dt>Physical Inverter / Lab Evidence</dt><dd>{data.evidence.scorecard.physical_inverter}</dd></div><div><dt>Shadow-Mode Feeder / Field Evidence</dt><dd>{data.evidence.scorecard.shadow_mode}</dd></div></dl></section>
+          <section className="panel block limits"><h2>Honest Limits</h2><ul>{data.evidence.limits.split('\n').filter((line: string) => line.startsWith('- ')).map((line: string) => <li key={line}>{line.slice(2)}</li>)}</ul></section>
+        </>}
+      </>}
+      <footer>BrownIn [SIM] · Local synthetic evidence. Physical and field validation remain untested.</footer>
+    </main>
   </div>;
 }
-function Mark() { return <span className="mark"><i /><i /><i /><i /></span>; }
-function Icon({ name }: { name: string }) { return <span className={`icon ${name}`}>{name === 'alert' ? '△' : name === 'home' ? '⌂' : '⊞'}</span>; }
-function NavIcon({ icon, label, active = false }: { icon: string; label: string; active?: boolean }) { return <a className={active ? 'active' : ''} href={`#${icon}`}><Icon name={icon} />{label}</a>; }
-function Summary({ label, value, unit, foot, tone, icon }: { label: string; value: string; unit?: string; foot: string; tone?: string; icon?: string }) { return <article className={`summary ${tone ?? ''}`}><span>{label}</span><h2>{value} {unit && <small>{unit}</small>}</h2><p>{icon === 'alert' && '△ '}{foot}</p></article>; }
-const forecastData = [{ time: '17:00', load: 68, supply: 104 }, { time: '18:00', load: 78, supply: 106 }, { time: '19:00', load: 108, supply: 110 }, { time: '20:00', load: 160, supply: 112 }, { time: '21:00', load: 138, supply: 110 }, { time: '22:00', load: 82, supply: 106 }, { time: '23:00', load: 62, supply: 102 }];
-function ForecastChart() { return <div className="chart" role="img" aria-label="Forecast load rises above available supply during deficit window"><ResponsiveContainer width="100%" height={245}><ComposedChart data={forecastData} margin={{ top: 22, right: 8, bottom: 2, left: -17 }}><defs><linearGradient id="loadArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2d84af" stopOpacity={0.17}/><stop offset="100%" stopColor="#2d84af" stopOpacity={0}/></linearGradient></defs><CartesianGrid vertical={false} stroke="#d9e5e0"/><XAxis dataKey="time" tickLine={false} axisLine={false} tick={{ fill: '#607c75', fontSize: 10 }}/><YAxis domain={[40, 180]} ticks={[60, 100, 140, 180]} tickLine={false} axisLine={false} tick={{ fill: '#607c75', fontSize: 10 }}/><Tooltip cursor={{ stroke: '#a66d00', strokeDasharray: '3 3' }} contentStyle={{ border: '1px solid #d4e3de', borderRadius: 8, fontSize: 11 }}/><ReferenceArea x1="20:00" x2="21:00" fill="#fff2d5" fillOpacity={0.9} label={{ value: 'DEFICIT WINDOW', position: 'insideTop', fill: '#a66d00', fontSize: 9, fontWeight: 700 }}/><Area type="monotone" dataKey="load" stroke="none" fill="url(#loadArea)"/><Line type="monotone" dataKey="supply" name="Available supply" stroke="#145747" strokeWidth={3} strokeDasharray="6 6" dot={false}/><Line type="monotone" dataKey="load" name="Forecast net load" stroke="#2d84af" strokeWidth={4} dot={false}/></ComposedChart></ResponsiveContainer><div className="legend"><span><i className="load-key" />Forecast net load</span><span><i className="supply-key" />Available supply</span></div></div>; }
+function Metric({ label, value, detail }: { label: string; value: string; detail: string }) { return <article className="summary"><span>{label}</span><h2>{value}</h2><p>{detail}</p></article>; }
+function LoadChart({ points }: { points: Data[] }) {
+  return <div className="chart"><ResponsiveContainer width="100%" height={280}><ComposedChart data={points} margin={{ left: -10, right: 10, top: 10 }}><CartesianGrid vertical={false} stroke="#d9e5e0" /><XAxis dataKey="timestamp" tickFormatter={t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} minTickGap={40} /><YAxis /><Tooltip labelFormatter={t => new Date(t).toLocaleString()} /><Legend /><Line isAnimationActive={false} dataKey="forecast_net_load_kw" name="Forecast Net Load" stroke="#2d84af" dot={false} strokeWidth={2} /><Line isAnimationActive={false} dataKey="available_supply_kw" name="Available Supply" stroke="#607468" strokeDasharray="5 5" dot={false} /><Line isAnimationActive={false} dataKey="post_brownin_net_load_kw" name="Post-BrownIn Net Load" stroke="#16804d" dot={false} strokeWidth={3} /></ComposedChart></ResponsiveContainer></div>;
+}
+function ReboundChart({ points }: { points: Data[] }) { return <div className="chart"><ResponsiveContainer width="100%" height={230}><ComposedChart data={points}><CartesianGrid vertical={false} /><XAxis dataKey="minute" unit=" min" /><YAxis unit=" kW" /><Tooltip /><Legend /><Line dataKey="unstaggered_rebound_kw" name="Unstaggered Rebound" stroke="#b84936" /><Line dataKey="staggered_rebound_kw" name="Staggered Rebound" stroke="#216d60" /></ComposedChart></ResponsiveContainer></div>; }
+function download(data: Data, name: string) { const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); URL.revokeObjectURL(url); }
