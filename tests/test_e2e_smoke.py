@@ -1,23 +1,11 @@
-"""One complete, offline demonstration path through the public API."""
-from fastapi.testclient import TestClient
+"""One complete deterministic local demonstration through the public API."""
 
-from api.main import app
-
-
-def test_demo_event_can_be_created_reviewed_approved_and_stopped():
-    client = TestClient(app)
-    assert client.get('/healthz').json() == {'ok': True}
-
-    created = client.post('/events', json={'feeder_id': 'F-DEMO', 'forecast_deficit_kw': 30})
-    assert created.status_code == 200
-    event_id = created.json()['event_id']
-
-    proposal = client.get(f'/events/{event_id}/proposal')
-    assert proposal.status_code == 200
-    assert proposal.json()['status'] == 'proposed'
-    assert proposal.json()['checks']['soc_lower_bound_ok'] > 0
-
-    assert client.post(f'/events/{event_id}/approve').json()['status'] == 'approved'
-    assert client.get(f'/events/{event_id}/state').json()['status'] == 'approved'
-    assert client.post(f'/events/{event_id}/abort').json()['status'] == 'aborted'
-    assert client.get(f'/events/{event_id}/state').json()['status'] == 'aborted'
+def test_demo_event(client,proposed):
+    assert client.get('/healthz').json()=={'ok':True}
+    assert client.post(f'/events/{proposed}/approve').json()['status']=='running'
+    for i in range(4):
+        r=client.post(f'/events/{proposed}/step')
+        assert r.status_code==200
+    assert r.json()['status']=='closed'
+    assert client.get('/receipts/verify').json()['valid']
+    assert client.get(f'/events/{proposed}/safety-case').json()['rebound_comparison']

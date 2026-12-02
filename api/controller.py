@@ -1,0 +1,186 @@
+"""Serialized SQLite-backed deterministic closed-loop controller [SIM]."""
+import json
+import math
+from collections import Counter
+from datetime import datetime, timezone
+from fastapi import HTTPException
+from emulator import Gateway
+from ledger import SIM_EPOCH, append_receipt, export_receipts
+from policy import select_live
+from rebound import reconnection_curve
+
+LEGAL = {'draft':{'proposed','aborted'},'proposed':{'approved','aborted'},'approved':{'running','aborted','closed'},'running':{'closed','aborted'},'closed':set(),'aborted':set()}
+
+def public_id(hid): return f'H-{hid:04d}'
+def iso(ts): return datetime.fromtimestamp(ts,timezone.utc).isoformat()
+def row_event(con,eid):
+    try: key=int(str(eid).removeprefix('E-'))
+    except ValueError: raise HTTPException(404,'Unknown event')
+    row=con.execute('SELECT * FROM event WHERE id=?',(key,)).fetchone()
+    if row is None: raise HTTPException(404,'Unknown event')
+    return dict(row)
+
+def transition(con,e,status):
+    if status not in LEGAL.get(e['status'],set()):
+        raise HTTPException(409,f"Cannot transition from {e['status']} to {status}")
+    con.execute('UPDATE event SET status=? WHERE id=?',(status,e['id']))
+    audit(con,e,'transition',{'from':e['status'],'to':status})
+    e['status']=status
+
+def audit(con,e,kind,payload):
+    con.execute('INSERT INTO audit(event_id,type,payload,ts) VALUES(?,?,?,?)',(e['id'],kind,json.dumps(payload),e['clock']))
+
+def households(con,fid):
+    return [dict(r) for r in con.execute('SELECT * FROM home WHERE feeder_id=? ORDER BY id',(fid,))]
+
+def confirmed(con,e):
+    return [dict(r) for r in con.execute("SELECT d.*,h.backed_kw FROM dispatch d JOIN home h ON h.id=d.home_id WHERE d.event_id=? AND d.status='relay_confirmed_open'",(e['id'],))]
+
+def relief(con,e): return sum(d['backed_kw'] for d in confirmed(con,e))
+
+def proposal(con,e,store=True):
+    hs=households(con,e['feeder_id'])
+    selected,eligible,reasons,power=select_live(hs,e['forecast_deficit_kw']*1.1,e['clock'])
+    counts=dict(Counter(reasons.values()))
+    for code in ('MEDICAL_PROTECTED','HOUSEHOLD_SKIPPED','LOW_SOC_RESERVE','TURN_CAP_REACHED','STALE_TELEMETRY','NOT_NEEDED','NOT_ENROLLED'): counts.setdefault(code,0)
+    safe=sum(h['backed_kw'] for h in eligible)
+    action='dispatch' if safe>=e['forecast_deficit_kw'] and e['uncertainty']<=0.20 else 'refuse_unsafe'
+    protected=sum(not h['enrolled'] for h in hs) if action=='dispatch' and e['forecast_deficit_kw']>0 else 0
+    result={'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'deficit_kw':e['forecast_deficit_kw'],'target_kw':e['forecast_deficit_kw']*1.1,'eligible_homes':len(eligible),'recruited_homes':len(selected),'homes':len(selected),'expected_relief_kw':power,'safely_eligible_kw':safe,'unbacked_neighbours_protected':protected,'recommended_action':action,'exclusions':counts,'checks':{'soc_lower_bound_ok':len(eligible),'turn_cap_ok':len(eligible),'medical_excluded':counts['MEDICAL_PROTECTED'],'skipped_excluded':counts['HOUSEHOLD_SKIPPED']},'uncertainty':e['uncertainty']}
+    if store:
+        for h in hs:
+            con.execute('UPDATE home SET exclusion_reason=? WHERE id=?',(reasons.get(h['id'],'SELECTED'),h['id']))
+        con.execute('UPDATE event SET proposal_json=? WHERE id=?',(json.dumps(result),e['id']))
+    return result
+
+def gateway(home):
+    g=Gateway(home['id'],reach=home['reach'],seed=42)
+    g.online=bool(home['online'])
+    return g
+
+def recruit(con,e,target,wave):
+    used={r[0] for r in con.execute('SELECT home_id FROM dispatch WHERE event_id=?',(e['id'],))}
+    hs=[h for h in households(con,e['feeder_id']) if h['id'] not in used]
+    selected,_,_,_=select_live(hs,target,e['clock'],max(.25,1-e['step_index']*.25))
+    con.execute('UPDATE event SET wave=? WHERE id=?',(wave,e['id'])); e['wave']=wave
+    for home in selected:
+        cur=con.execute("INSERT INTO dispatch(event_id,home_id,wave,commanded_at,status,soc_before) VALUES(?,?,?,?,'commanded',?)",(e['id'],home['id'],wave,iso(e['clock']),home['soc_est']))
+        g=gateway(home)
+        if g.command():
+            con.execute("UPDATE dispatch SET status='acked',acked_at=? WHERE id=?",(iso(e['clock']),cur.lastrowid))
+            if g.relay_state=='open':
+                con.execute("UPDATE dispatch SET status='relay_confirmed_open',confirmed_at=? WHERE id=?",(e['clock'],cur.lastrowid))
+                con.execute("UPDATE device SET relay_state='open' WHERE home_id=?",(home['id'],))
+        else:
+            con.execute("UPDATE dispatch SET status='unreachable',release_reason='NO_ACK' WHERE id=?",(cur.lastrowid,))
+        audit(con,e,'command',{'home_id':public_id(home['id']),'wave':wave,'confirmed':g.relay_state=='open'})
+    if confirmed(con,e) and e['status']=='approved': transition(con,e,'running')
+
+def snapshot(con,e,rebound_kw=0.0):
+    feeder=con.execute('SELECT * FROM feeder WHERE id=?',(e['feeder_id'],)).fetchone()
+    power=relief(con,e)
+    point={'step_index':e['step_index'],'timestamp':iso(e['clock']),'deficit_kw':e['forecast_deficit_kw'],'confirmed_relief_kw':power,'active_homes':len(confirmed(con,e)),'wave':e['wave'],'rebound_kw':rebound_kw,'forecast_net_load_kw':feeder['base_kw'],'available_supply_kw':feeder['base_kw']-e['forecast_deficit_kw'],'post_brownin_net_load_kw':feeder['base_kw']-power+rebound_kw}
+    con.execute('INSERT INTO snapshot(event_id,payload) VALUES(?,?)',(e['id'],json.dumps(point)))
+    return point
+
+def state(con,e):
+    power=relief(con,e)
+    hs=households(con,e['feeder_id'])
+    return {'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
+
+def release(con,e,d,reason,status='relay_confirmed_closed'):
+    home=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
+    g=gateway(home)
+    if status=='unreachable': g.fail()
+    else: g.command(False)
+    con.execute("UPDATE dispatch SET status='released',release_reason=?,released_at=? WHERE id=?",(reason,iso(e['clock']),d['id']))
+    # The local normally-closed fail-safe is confirmed even when its network is lost.
+    con.execute('UPDATE device SET relay_state=? WHERE home_id=?',(g.relay_state,home['id']))
+    con.execute('UPDATE dispatch SET status=? WHERE id=?',(status,d['id']))
+    append_receipt(con,d,home)
+    audit(con,e,'release',{'home_id':public_id(home['id']),'reason':reason,'relay_state':g.relay_state})
+
+def approve(con,e):
+    if e['status'] in ('approved','running'): return state(con,e)
+    if e['status']!='proposed': raise HTTPException(409,'Event must be proposed before approval')
+    if con.execute("SELECT 1 FROM event WHERE feeder_id=? AND status IN ('approved','running') AND id!=?",(e['feeder_id'],e['id'])).fetchone(): raise HTTPException(409,'Feeder already has an active event')
+    p=proposal(con,e)
+    if p['recommended_action']=='refuse_unsafe': raise HTTPException(409,{'code':'REFUSE_UNSAFE','proposal':p})
+    transition(con,e,'approved')
+    recruit(con,e,p['target_kw'],1)
+    snapshot(con,e)
+    return state(con,e)
+
+def step(con,e):
+    if e['status'] not in ('approved','running'): raise HTTPException(409,'Only active events may step')
+    old=e['clock']; e['clock']+=900; e['step_index']+=1
+    con.execute('UPDATE event SET clock=?,step_index=? WHERE id=?',(e['clock'],e['step_index'],e['id']))
+    # Healthy gateways send periodic telemetry; deliberately stale devices stay stale.
+    con.execute('UPDATE home SET last_telemetry_ts=? WHERE feeder_id=? AND online=1 AND last_telemetry_ts>=?',(e['clock'],e['feeder_id'],old-120))
+    for d in confirmed(con,e):
+        h=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
+        energy=h['backed_kw']*.25
+        drop=energy/.85/h['cap_kwh']
+        if min(h['soc_est']-.07,h['soc_true'])-drop<=.30:
+            release(con,e,d,'SOC_RESERVE_FLOOR'); continue
+        if not h['online'] or e['clock']-h['last_telemetry_ts']>120:
+            release(con,e,d,'STALE_TELEMETRY' if h['online'] else 'GATEWAY_LOSS', 'relay_confirmed_closed' if h['online'] else 'unreachable'); continue
+        con.execute('UPDATE home SET soc_est=soc_est-?,soc_true=soc_true-? WHERE id=?',(drop,drop,h['id']))
+        con.execute('UPDATE dispatch SET kwh=kwh+?,minutes=minutes+15 WHERE id=?',(energy,d['id']))
+    if e['step_index']>=4: return finish(con,e,'closed')
+    deficit=e['forecast_deficit_kw']
+    if relief(con,e)<deficit*.98 and e['wave']<3:
+        recruit(con,e,(deficit-relief(con,e))*1.1,e['wave']+1)
+    snapshot(con,e)
+    return state(con,e)
+
+def finish(con,e,status):
+    if e['status']==status: return state(con,e)
+    if status not in LEGAL.get(e['status'],set()): raise HTTPException(409,'Illegal completion transition')
+    active=confirmed(con,e)
+    schedule=[[] for _ in range(4)]
+    for i,d in enumerate(active):
+        home=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
+        group=i%4 if status!='aborted' else 0
+        extra_drop=home['backed_kw']*.25*group/.85/home['cap_kwh']
+        if min(home['soc_est']-.07,home['soc_true'])-extra_drop<=.30: group=0
+        schedule[group].append(d)
+    total=sum(d['backed_kw'] for d in active)
+    # Abort restores supply immediately; only the modelled recharge is staggered.
+    curve=reconnection_curve([d['backed_kw'] for d in active]) if status=='aborted' else {
+        'label':'[SIM]', 'unstaggered_rebound_peak_kw':total,
+        'staggered_rebound_peak_kw':max(sum(d['backed_kw'] for d in group) for group in schedule),
+        'curve':[{'minute':i*15,'unstaggered_rebound_kw':total if i==0 else 0.0,
+                  'staggered_rebound_kw':sum(d['backed_kw'] for d in group)} for i,group in enumerate(schedule)]}
+    for i,point in enumerate(curve['curve']):
+        for d in schedule[i]:
+            fresh=dict(con.execute('SELECT * FROM dispatch WHERE id=?',(d['id'],)).fetchone())
+            c_reason='EMERGENCY_ABORT' if status=='aborted' else 'EVENT_COMPLETE'
+            release(con,e,fresh,c_reason)
+        snapshot(con,e,point['staggered_rebound_kw'])
+        audit(con,e,'reconnection_wave',{'wave':i+1,**point})
+        if i<3:
+            for d in confirmed(con,e):
+                h=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
+                energy=h['backed_kw']*.25; drop=energy/.85/h['cap_kwh']
+                con.execute('UPDATE home SET soc_est=soc_est-?,soc_true=soc_true-? WHERE id=?',(drop,drop,h['id']))
+                con.execute('UPDATE dispatch SET kwh=kwh+?,minutes=minutes+15 WHERE id=?',(energy,d['id']))
+            e['clock']+=900
+            con.execute('UPDATE event SET clock=? WHERE id=?',(e['clock'],e['id']))
+            con.execute('UPDATE home SET last_telemetry_ts=? WHERE feeder_id=? AND online=1 AND last_telemetry_ts>=?',(e['clock'],e['feeder_id'],e['clock']-1020))
+    con.execute('UPDATE event SET rebound_json=?,end=? WHERE id=?',(json.dumps(curve),iso(e['clock']),e['id'])); e['rebound_json']=json.dumps(curve)
+    transition(con,e,status)
+    return state(con,e)
+
+def safety_case(con,e):
+    p=json.loads(e['proposal_json']) if e['proposal_json'] else proposal(con,e,False)
+    ds=[dict(r) for r in con.execute('SELECT d.*,h.soc_est,h.turns FROM dispatch d JOIN home h ON h.id=d.home_id WHERE event_id=?',(e['id'],))]
+    receipts=export_receipts(con)
+    settled={r['dispatch_id']:r for r in receipts}
+    for d in ds:
+        if d['id'] in settled:
+            d['soc_est']=settled[d['id']]['soc_after']; d['turns']=settled[d['id']]['turns_after']
+        elif e['status'] in ('closed','aborted'):
+            d['soc_est']=d['soc_before']
+    logs=[dict(r) for r in con.execute('SELECT type,payload,ts FROM audit WHERE event_id=? ORDER BY id',(e['id'],))]
+    return {'label':'[SIM]','seed':e['seed'],'feeder_id':e['feeder_id'],'forecast_deficit_kw':e['forecast_deficit_kw'],'confirmed_relief_kw':relief(con,e),'recommended_action':p['recommended_action'],'exclusions_by_reason':p['exclusions'],'min_soc_margin':min((d['soc_est']-.07-.3 for d in ds if d['confirmed_at']),default=None),'max_turns_after':max((d['turns'] for d in ds),default=0),'faults_injected':[json.loads(r['payload']) for r in logs if r['type']=='fault'],'failsafe_releases':sum(d['release_reason'] in ('GATEWAY_LOSS','SOC_RESERVE_FLOOR','REVOKED_MID_EVENT','STALE_TELEMETRY') for d in ds),'rebound_comparison':json.loads(e['rebound_json']) if e['rebound_json'] else None,'receipt_chain_head_hash':receipts[-1]['receipt_hash'] if receipts else '0'*64,'audit':logs,'replay':{'seed':e['seed'],'dispatches':[{'home_id':public_id(d['home_id']),'wave':d['wave'],'status':d['status'],'kwh':d['kwh']} for d in ds],'series':state(con,e)['series']}}

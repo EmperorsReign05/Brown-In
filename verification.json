@@ -1,0 +1,50 @@
+{
+  "passed": true,
+  "source_fingerprint": "388242ed3aa80791280d9161fc9cc6fc9d1f131bc21bcc1cf6f680753ba1314c",
+  "timestamp": "2026-12-02T16:26:53.135144+00:00",
+  "checks": [
+    {
+      "name": "Full pytest suite",
+      "command": [
+        "/Users/yashasvi/Desktop/Brown-In/.venv/bin/python",
+        "-m",
+        "pytest",
+        "tests/",
+        "-q"
+      ],
+      "exit_code": 0,
+      "output": "..................................                                       [100%]\n=============================== warnings summary ===============================\n.venv/lib/python3.12/site-packages/fastapi/testclient.py:1\n  /Users/yashasvi/Desktop/Brown-In/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n34 passed, 1 warning in 1.98s\n"
+    },
+    {
+      "name": "Controller selfcheck",
+      "command": [
+        "/Users/yashasvi/Desktop/Brown-In/.venv/bin/python",
+        "brownin_v2.py",
+        "selfcheck"
+      ],
+      "exit_code": 0,
+      "output": "[SIM] all invariants hold\n"
+    },
+    {
+      "name": "Reproducible results",
+      "command": [
+        "make",
+        "results"
+      ],
+      "exit_code": 0,
+      "output": "/Users/yashasvi/Desktop/Brown-In/.venv/bin/python brownin_v2.py\n[SIM] done\n/Users/yashasvi/Desktop/Brown-In/.venv/bin/python scenarios/run.py\n[SIM] done\n/Users/yashasvi/Desktop/Brown-In/.venv/bin/python scenarios/sensitivity.py\n[SIM] done\n/Users/yashasvi/Desktop/Brown-In/.venv/bin/python scenarios/forecast_benchmark.py\n{\n  \"label\": \"[SIM]\",\n  \"method\": \"gradient_boosted_stumps\",\n  \"persistence\": {\n    \"mae_kw\": 5.081\n  },\n  \"gradient_boosting\": {\n    \"mae_kw\": 3.773,\n    \"bias_kw\": 0.511,\n    \"uncertainty_p90_kw\": 7.841\n  },\n  \"held_out\": {\n    \"train_rows\": 1619,\n    \"test_rows\": 540\n  },\n  \"upgrade_wins\": true\n}\n"
+    },
+    {
+      "name": "Frontend production build",
+      "command": [
+        "npm",
+        "run",
+        "build",
+        "--prefix",
+        "web"
+      ],
+      "exit_code": 0,
+      "output": "\n> brownin-web@0.1.0 build\n> vite build\n\nvite v5.4.21 building for production...\ntransforming...\n\u2713 621 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                   0.27 kB \u2502 gzip:   0.21 kB\ndist/assets/index-fb3xwJRc.css    9.81 kB \u2502 gzip:   2.96 kB\ndist/assets/index-B9_CgDin.js   584.63 kB \u2502 gzip: 165.40 kB\n\n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n\u2713 built in 886ms\n"
+    }
+  ]
+}

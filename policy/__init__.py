@@ -92,3 +92,24 @@ def run(pol, p, trials=None):
 def summ(a):
     return {k: float(v.mean()) for k, v in a.items()}
 POLICIES = ('baseline', 'naive', 'brownin_open', 'brownin_nofair', 'brownin')
+
+
+def select_live(households, target_kw, now, duration_h=1.0):
+    """Same reserve/turn constraints as the twin, ordered by monthly participation."""
+    from envelope import eligible
+    from dataclasses import asdict
+    checks = asdict(P(seed=42))
+    candidates=[]; reasons={}
+    for home in households:
+        ok, reason=eligible(home,home['soc_est'],home['turns'],checks,home['backed_kw'],duration_h,now=now)
+        if ok:
+            candidates.append(home)
+        else:
+            reasons[home['id']]=reason
+    selected=[]; power=0.0
+    for home in sorted(candidates,key=lambda h:(h['turns'],h['id'])):
+        if power < target_kw:
+            selected.append(home); power+=home['backed_kw']
+        else:
+            reasons[home['id']]='NOT_NEEDED'
+    return selected,candidates,reasons,power

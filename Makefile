@@ -1,6 +1,13 @@
+PYTHON ?= python3
+
 demo:
-	python -m uvicorn api.main:app --reload
+	$(PYTHON) -m uvicorn api.main:app --reload
 results:
-	python brownin_v2.py && python scenarios/run.py && python scenarios/sensitivity.py && python scenarios/forecast_benchmark.py
+	$(PYTHON) brownin_v2.py
+	$(PYTHON) scenarios/run.py
+	$(PYTHON) scenarios/sensitivity.py
+	$(PYTHON) scenarios/forecast_benchmark.py
 test:
-	python -m pytest tests/ -q
+	$(PYTHON) -m pytest tests/ -q
+verify:
+	$(PYTHON) scripts/verify.py

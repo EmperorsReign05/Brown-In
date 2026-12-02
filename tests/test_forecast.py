@@ -12,6 +12,6 @@ def test_gradient_boosting_beats_persistence_on_held_out_synthetic_history():
 
 def test_benchmark_endpoint_discloses_synthetic_label_and_held_out_win():
     data = TestClient(app).get('/forecast/benchmark').json()
-    assert data['label'] == 'SIM'
+    assert data['label'] == '[SIM]'
     assert data['upgrade_wins'] is True
     assert data['held_out']['test_rows'] > 0

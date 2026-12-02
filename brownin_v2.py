@@ -209,8 +209,8 @@ def selfcheck():
 
 if __name__ == '__main__':
     if len(sys.argv) > 1 and sys.argv[1] == 'selfcheck':
-        print(selfcheck()); sys.exit()
-    res = {'main': {}, 'scen': {}, 'robust': {}}
+        print('[SIM]',selfcheck()); sys.exit()
+    res = {'label':'[SIM]', 'main': {}, 'scen': {}, 'robust': {}}
     for e in (0.3, 0.5, 0.7):
         pe = replace(P(), enrol=e)
         res['main'][str(e)] = {pol: summ(run(pol, pe)) for pol in POLICIES}
@@ -223,4 +223,4 @@ if __name__ == '__main__':
         ps = replace(P(), enrol=0.5, trials=60, **kw)
         res['robust'][name] = {pol: summ(run(pol, ps)) for pol in ('baseline', 'brownin')}
     json.dump(res, open('v2_results.json', 'w'), indent=1)
-    print('done')
+    print('[SIM] done')

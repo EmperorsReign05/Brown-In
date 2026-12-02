@@ -8,6 +8,6 @@ from forecasts import benchmark
 
 
 if __name__ == '__main__':
-    result = benchmark().as_dict()
+    result = {**benchmark().as_dict(), 'label':'[SIM]'}
     Path('scenarios/forecast_benchmark.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result, indent=2))
