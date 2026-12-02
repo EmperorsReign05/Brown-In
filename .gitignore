@@ -20,6 +20,6 @@ notify.log
 designs/
 __pycache__/
 brownin-chat.md
-
+context.md
 *.db-wal
 *.db-shm
