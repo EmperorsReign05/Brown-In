@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import './App.css';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+const API = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000';
 type Data = Record<string, any>;
 type View = 'Operations' | 'Households' | 'Field Work' | 'Audit & Limits';
 const views: View[] = ['Operations', 'Households', 'Field Work', 'Audit & Limits'];
