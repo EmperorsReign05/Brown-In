@@ -37,6 +37,18 @@ async function api(path: string, body?: Data) {
 export default function App() {
   const [view, setView] = useState<View>('Operations');
   const [tour, setTour] = useState<number | null>(null);
+  const [welcome, setWelcome] = useState(() => {
+    try { return sessionStorage.getItem('brownin-walkthrough-offered') !== 'yes'; }
+    catch { return true; }
+  });
+  const welcomeDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (welcome) welcomeDialog.current?.showModal();
+  }, [welcome]);
+  function dismissWelcome() {
+    try { sessionStorage.setItem('brownin-walkthrough-offered', 'yes'); } catch { /* Storage is optional. */ }
+    setWelcome(false);
+  }
   function go(next: number) {
     if (!stops[next]) { setTour(null); return; }
     setView(stops[next][0]);
@@ -109,6 +121,7 @@ export default function App() {
     <a className="skip-link" href="#main">Skip to content</a>
     <aside className="sidebar"><div className="brand"><span className="mark" aria-hidden="true"><i /><i /><i /><i /></span>BrownIn</div>
       <nav aria-label="Main navigation">{views.map(v => <button key={v} data-view={v} aria-current={view === v ? 'page' : undefined} className={view === v ? 'active' : ''} onClick={() => { if (tour !== null && stops[tour][1] === `[data-view="${v}"]`) go(tour + 1); else { setView(v); setTour(null); } }}>{v}</button>)}</nav>
+      <button className="sidebar-walkthrough" disabled={!data || busy} onClick={() => go(0)}>↗ &nbsp; Site walkthrough</button>
       <p className="operator">[SIM] Synthetic feeder lab<br />Seeded, local control room</p>
     </aside>
     <main className="workspace" id="main"><header className="page-header"><div><h1>{view}</h1><p>Feeder {selected} · [SIM] Synthetic data, emulated relays</p></div><div className="header-controls"><label>Feeder<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}>{data?.feeders?.length ? data.feeders.map((x: Data) => <option key={x.id}>{x.id}</option>) : <option>{selected}</option>}</select></label><span className="live">{loading ? 'Connecting…' : error ? 'Attention needed' : 'SQLite connected'}</span></div></header>
@@ -118,7 +131,6 @@ export default function App() {
       {!loading && !data && <section className="panel block"><h2>Controller unavailable</h2><p>Start the API to load the feeder. Use Retry connection above.</p></section>}
       {data && <>
         {view === 'Operations' && <>
-          <section className="panel block guide"><h2>How can household batteries help a neighbourhood?</h2><p>When a shared line is overloaded, participating homes can run some appliances on their own batteries to reduce demand.</p><button className="primary" onClick={() => go(0)}>Start guided demo</button></section>
           <section className="summary-cards"><Metric label="Reduction needed" value={`${number(state?.deficit_kw ?? f.deficit_kw)} kW`} detail="Forecast shortage on the shared line" /><Metric label="Safely available" value={`${number(f.available_kw)} kW`} detail="Estimated from eligible homes" /><Metric label="Confirmed now" value={`${number(state?.relief_kw ?? 0)} kW`} detail="Simulated homes currently on battery" /><Metric label="Peak confirmed" value={`${number(peakRelief)} kW`} detail="Highest recorded event snapshot, not a duration guarantee" /></section>
           <section className="beneficiary"><h2>{number(active ? state.active_homes : proposal?.recruited_homes ?? 0, 0)} homes {active ? 'participating now' : 'proposed'} <span aria-hidden="true">→</span> {number(active ? state.unbacked_neighbours_protected : proposal?.unbacked_neighbours_protected ?? 0, 0)} modelled homes that could benefit</h2><p>[SIM] The model assumes non-enrolled homes lack backup. Income, actual avoided outages and real-world costs have not been measured.</p></section>
           {state && ['closed', 'aborted'].includes(state.status) && <section data-tour="summary" className="panel block"><h2>Event summary [SIM]</h2><p>{state.status === 'aborted' ? 'The event was stopped.' : 'The event has finished.'} The forecast shortage was {number(state.deficit_kw)} kW. The highest recorded confirmed reduction was {number(peakRelief)} kW. This snapshot does not establish coverage throughout the event.</p><p>Open Audit &amp; Limits for the timeline, early releases and receipts.</p></section>}
@@ -141,6 +153,13 @@ export default function App() {
           <section className="panel block limits"><h2>Honest Limits</h2><ul>{data.evidence.limits.split('\n').filter((line: string) => line.startsWith('- ')).map((line: string) => <li key={line}>{line.slice(2)}</li>)}</ul></section>
         </>}
       </>}
+      {welcome && <dialog ref={welcomeDialog} className="welcome-dialog" aria-labelledby="welcome-title" onCancel={event => { event.preventDefault(); dismissWelcome(); }}>
+        <p className="welcome-label">WELCOME TO BROWNIN</p>
+        <h2 id="welcome-title">Explore how BrownIn works</h2>
+        <p>Take a short walkthrough of the dashboard, households, field work and event results. All data and device actions are simulated.</p>
+        {error && <p role="status">The controller is unavailable. You can start the walkthrough from the sidebar when it reconnects.</p>}
+        <div className="welcome-actions"><button onClick={dismissWelcome}>Skip for now</button><button className="primary" disabled={!data || busy} onClick={() => { dismissWelcome(); go(0); }}>Start walkthrough</button></div>
+      </dialog>}
       {data && tour !== null && <Walkthrough index={tour} busy={busy}
         action={[2, 3, 4, 6, 8, 9, 11, 14, 15].includes(tour)}
         hint={error || (tour === 2 && active ? 'An event is already active. Continue to the next step.' :
