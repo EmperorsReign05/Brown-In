@@ -121,7 +121,7 @@ def step(con,e):
         h=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
         energy=h['backed_kw']*.25
         drop=energy/.85/h['cap_kwh']
-        if min(h['soc_est']-.07,h['soc_true'])-drop<=.30:
+        if h['soc_est']-.07-drop<=.30:
             release(con,e,d,'SOC_RESERVE_FLOOR'); continue
         if not h['online'] or e['clock']-h['last_telemetry_ts']>120:
             release(con,e,d,'STALE_TELEMETRY' if h['online'] else 'GATEWAY_LOSS', 'relay_confirmed_closed' if h['online'] else 'unreachable'); continue
@@ -143,7 +143,7 @@ def finish(con,e,status):
         home=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
         group=i%4 if status!='aborted' else 0
         extra_drop=home['backed_kw']*.25*group/.85/home['cap_kwh']
-        if min(home['soc_est']-.07,home['soc_true'])-extra_drop<=.30: group=0
+        if home['soc_est']-.07-extra_drop<=.30: group=0
         schedule[group].append(d)
     total=sum(d['backed_kw'] for d in active)
     # Abort restores supply immediately; only the modelled recharge is staggered.
@@ -159,6 +159,7 @@ def finish(con,e,status):
             release(con,e,fresh,c_reason)
         snapshot(con,e,point['staggered_rebound_kw'])
         audit(con,e,'reconnection_wave',{'wave':i+1,**point})
+        if status=='aborted': break
         if i<3:
             for d in confirmed(con,e):
                 h=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())

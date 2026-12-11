@@ -16,9 +16,16 @@ def main():
     (ROOT/'verification.json').write_text(json.dumps(report,indent=2)+'\n')
     for heading,command in checks:
         print(f'\n## {heading}',flush=True)
-        result=subprocess.run(command,cwd=ROOT,env={**os.environ,'PYTHON':sys.executable},text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
-        print(result.stdout,flush=True)
-        report['checks'].append({'name':heading,'command':command,'exit_code':result.returncode,'output':result.stdout})
+        try:
+            executable = command.copy()
+            if os.name == 'nt' and executable[0] == 'npm': executable[0] = 'npm.cmd'
+            result=subprocess.run(executable,cwd=ROOT,env={**os.environ,'PYTHON':sys.executable},text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+            output, exit_code = result.stdout, result.returncode
+        except OSError as exc:
+            output, exit_code = f'Unable to run {command[0]}: {exc.strerror}\n', 127
+        print(output,flush=True)
+        logged_command=['python' if arg == sys.executable else arg for arg in command]
+        report['checks'].append({'name':heading,'command':logged_command,'exit_code':exit_code,'output':output.replace(sys.executable,'python').replace(str(ROOT),'.')})
     report['passed']=all(r['exit_code']==0 for r in report['checks']) and source_fingerprint()==fingerprint
     (ROOT/'verification.json').write_text(json.dumps(report,indent=2)+'\n')
     return 0 if report['passed'] else 1

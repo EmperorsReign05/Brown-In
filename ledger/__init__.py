@@ -3,14 +3,20 @@ import hashlib
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 
 DB = os.getenv('BROWNIN_DB', os.path.join(os.path.dirname(__file__), '..', 'brownin-live.db'))
 RECEIPT_FIELDS = ('id', 'dispatch_id', 'home_id', 'kwh_shifted', 'minutes', 'soc_before', 'soc_after', 'turns_after', 'credit', 'prev_hash', 'receipt_hash')
 
+@contextmanager
 def connect(path=None):
     con = sqlite3.connect(path or DB, timeout=30)
     con.row_factory = sqlite3.Row
-    return con
+    try:
+        with con:
+            yield con
+    finally:
+        con.close()
 
 def init_db(path=None):
     with connect(path) as con:

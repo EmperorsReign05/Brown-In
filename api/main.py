@@ -170,6 +170,7 @@ def inject_fault(eid:str,payload:Fault):
         elif payload.type=='gateway_loss':
             ids={d['home_id'] for d in c.confirmed(con,e)}
             selected=[h for h in hs if h['id'] in ids][:payload.count]
+            if not selected: raise HTTPException(409,'Gateway loss requires a confirmed open relay')
             for h in selected:
                 g=c.gateway(h); g.fail()
                 con.execute('UPDATE home SET online=0 WHERE id=?',(h['id'],))
