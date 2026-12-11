@@ -6,11 +6,23 @@ A deterministic [SIM] demonstration of pooling inverter-backed load to protect u
 
 Requires Python 3.12+, Node 20+, and npm. Install dependencies once from the repository root:
 
+macOS / Linux:
+
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 npm ci --prefix web
 ```
+
+Windows PowerShell (with a standard Windows Python installation):
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+npm.cmd ci --prefix web
+```
+
+Use an installed Python version of 3.12 or newer if `py -3.12` is unavailable. MSYS2 Python may create `.venv/bin/python.exe` instead; install its compatible dependencies with the MSYS2 toolchain.
 
 ## Run locally — two commands
 
@@ -19,6 +31,13 @@ Run these in two terminals, both from the repository root:
 ```sh
 .venv/bin/python -m uvicorn api.main:app --reload
 npm run dev --prefix web
+```
+
+On Windows PowerShell, use these commands in two terminals instead:
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn api.main:app --reload
+npm.cmd run dev --prefix web
 ```
 
 Open [the dashboard](http://localhost:5173) and [API docs](http://localhost:8000/docs). Override the frontend API with `VITE_API_URL` if needed. The first API startup seeds three 500-home feeders into `brownin-live.db` (base seed 42, deterministic feeder offsets). F-12 demonstrates dispatch, F-08 demonstrates unsafe refusal, and F-21 has a smaller deficit.
@@ -37,6 +56,20 @@ All operational times are simulated. Stepping advances 15 minutes, and four cont
 
 ```sh
 .venv/bin/python scripts/verify.py
+```
+
+On Windows PowerShell, with GNU `make` on `PATH`:
+
+```powershell
+.\.venv\Scripts\python.exe scripts\verify.py
+```
+
+To run the Python tests and frontend build individually without `make`:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests/ -q
+.\.venv\Scripts\python.exe brownin_v2.py selfcheck
+npm.cmd run build --prefix web
 ```
 
 This runs the four requested checks: `python -m pytest tests/ -q`, `python brownin_v2.py selfcheck`, `make results`, and `cd web && npm run build` using the virtual environment. It writes `verification.json` with command results and a source fingerprint. The live readiness scorecard shows GREEN only when all checks passed and the current source fingerprint matches. Physical/lab and field/shadow-mode evidence always remain RED / UNTESTED.

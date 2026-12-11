@@ -92,3 +92,56 @@ def test_proposal_counts_and_deterministic_seed(client,proposed):
         assert con.execute('SELECT COUNT(*) FROM home').fetchone()[0]==1500
         assert con.execute('SELECT COUNT(DISTINCT feeder_id) FROM home').fetchone()[0]==3
         assert not con.execute("SELECT 1 FROM home WHERE exclusion_reason='SELECTED' AND medical=1").fetchone()
+
+
+def test_step_uses_estimated_soc_not_true_soc(client, proposed):
+    assert client.post(f'/events/{proposed}/approve').status_code == 200
+    with ledger.connect() as con:
+        hid = con.execute("SELECT home_id FROM dispatch WHERE status='relay_confirmed_open' LIMIT 1").fetchone()[0]
+        con.execute('UPDATE home SET soc_est=.95, soc_true=.20 WHERE id=?', (hid,))
+    assert client.post(f'/events/{proposed}/step').status_code == 200
+    with ledger.connect() as con:
+        dispatch = con.execute('SELECT status, minutes FROM dispatch WHERE home_id=?', (hid,)).fetchone()
+        assert dispatch['status'] == 'relay_confirmed_open'
+        assert dispatch['minutes'] == 15
+
+
+def test_close_schedules_from_estimated_soc_not_true_soc(client, proposed):
+    assert client.post(f'/events/{proposed}/approve').status_code == 200
+    with ledger.connect() as con:
+        active = con.execute("SELECT d.home_id FROM dispatch d JOIN home h ON h.id=d.home_id WHERE d.event_id=? AND d.status='relay_confirmed_open'", (int(proposed[2:]),)).fetchall()
+        assert len(active) >= 2
+        hid = active[1]['home_id']
+        con.execute('UPDATE home SET soc_est=.95, soc_true=.20 WHERE id=?', (hid,))
+    assert client.post(f'/events/{proposed}/close').status_code == 200
+    with ledger.connect() as con:
+        first = con.execute('SELECT released_at FROM dispatch WHERE home_id=?', (active[0]['home_id'],)).fetchone()[0]
+        second = con.execute('SELECT released_at, minutes FROM dispatch WHERE home_id=?', (hid,)).fetchone()
+        assert second['released_at'] > first
+        assert second['minutes'] == 15
+
+
+def test_abort_releases_immediately_without_advancing_clock(client, proposed):
+    assert client.post(f'/events/{proposed}/approve').json()['active_homes'] > 0
+    with ledger.connect() as con:
+        clock = con.execute('SELECT clock FROM event').fetchone()[0]
+    result = client.post(f'/events/{proposed}/abort').json()
+    assert result['status'] == 'aborted' and result['active_homes'] == 0
+    assert len(result['rebound']['curve']) == 4
+    with ledger.connect() as con:
+        assert con.execute('SELECT clock FROM event').fetchone()[0] == clock
+        assert con.execute("SELECT COUNT(*) FROM dispatch WHERE status='relay_confirmed_open'").fetchone()[0] == 0
+        assert con.execute("SELECT COUNT(*) FROM audit WHERE type='reconnection_wave'").fetchone()[0] == 1
+        assert con.execute("SELECT COUNT(*) FROM device WHERE relay_state='open'").fetchone()[0] == 0
+
+
+def test_gateway_loss_requires_confirmed_open_relay(client, proposed):
+    fault = {'type': 'gateway_loss', 'count': 15}
+    assert client.post(f'/events/{proposed}/inject-fault', json=fault).status_code == 409
+    with ledger.connect() as con:
+        con.execute('UPDATE home SET reach=0')
+    approved = client.post(f'/events/{proposed}/approve').json()
+    assert approved['status'] == 'approved' and approved['active_homes'] == 0
+    assert client.post(f'/events/{proposed}/inject-fault', json=fault).status_code == 409
+    with ledger.connect() as con:
+        assert con.execute('SELECT COUNT(*) FROM ticket').fetchone()[0] == 0
