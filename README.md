@@ -4,7 +4,7 @@ A deterministic [SIM] demonstration of pooling inverter-backed load to protect u
 
 ## Local setup
 
-Requires Python 3.12+, Node 20+, and npm. Install dependencies once from the repository root:
+Requires Python 3.12+, Node 20.19+ or 22.12+, and npm. Install dependencies once from the repository root:
 
 macOS / Linux:
 
@@ -70,9 +70,10 @@ To run the Python tests and frontend build individually without `make`:
 .\.venv\Scripts\python.exe -m pytest tests/ -q
 .\.venv\Scripts\python.exe brownin_v2.py selfcheck
 npm.cmd run build --prefix web
+npm.cmd run typecheck --prefix web
 ```
 
-This runs the four requested checks: `python -m pytest tests/ -q`, `python brownin_v2.py selfcheck`, `make results`, and `cd web && npm run build` using the virtual environment. It writes `verification.json` with command results and a source fingerprint. The live readiness scorecard shows GREEN only when all checks passed and the current source fingerprint matches. Physical/lab and field/shadow-mode evidence always remain RED / UNTESTED.
+This runs pytest, the controller selfcheck, `make results`, the frontend TypeScript check and the frontend production build. It writes `verification.json` with command results and a source fingerprint. The live readiness scorecard shows GREEN only when all checks passed and the current source fingerprint matches. Physical/lab and field/shadow-mode evidence always remain RED / UNTESTED.
 
 `make results PYTHON=.venv/bin/python` regenerates monthly Monte Carlo, sensitivity, forecast benchmark and the **Multi-Day SOC Stress** results. The stress case carries SOC without recharge through three evenings and refuses Day 3. Monthly comparisons retain their independent-event SOC reset assumption.
 

@@ -11,7 +11,7 @@ from verification import source_fingerprint
 
 def main():
     fingerprint=source_fingerprint()
-    checks=[('Full pytest suite',[sys.executable,'-m','pytest','tests/','-q']),('Controller selfcheck',[sys.executable,'brownin_v2.py','selfcheck']),('Reproducible results',['make','results']),('Frontend production build',['npm','run','build','--prefix','web'])]
+    checks=[('Full pytest suite',[sys.executable,'-m','pytest','tests/','-q']),('Controller selfcheck',[sys.executable,'brownin_v2.py','selfcheck']),('Reproducible results',['make','results']),('Frontend type check',['npm','run','typecheck','--prefix','web']),('Frontend production build',['npm','run','build','--prefix','web'])]
     report={'passed':False,'source_fingerprint':fingerprint,'timestamp':datetime.now(timezone.utc).isoformat(),'checks':[]}
     (ROOT/'verification.json').write_text(json.dumps(report,indent=2)+'\n')
     for heading,command in checks:
