@@ -1,0 +1,7 @@
+.tour-target { outline: 4px solid #198361 !important; outline-offset: 3px; }
+.tour-card { position: fixed; z-index: 50; width: min(308px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; background: #103e33; color: white; padding: 18px; border-radius: 14px; box-shadow: 0 8px 32px #123b3540; }
+.tour-card h2 { margin: 10px 0 6px; color: white; font-size: 20px; }
+.tour-card p, .tour-card small { color: #e4f4ec; }
+.tour-card div { display: flex; justify-content: space-between; }
+.tour-card button { padding: 5px 12px; }
+.tour-card .tour-exit { position: absolute; right: 8px; top: 6px; background: transparent; border: 0; color: white; font-size: 21px; }
