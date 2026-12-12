@@ -20,3 +20,76 @@
 .tour-card{max-height:calc(100dvh - 24px);overflow:auto}
 @media(max-width:850px){.ops-grid{grid-template-columns:1fr}.event-controls{grid-column:auto}}
 @media(max-width:540px){.ops-grid{display:grid}.ops-grid>.panel{margin-bottom:0}.actions{grid-template-columns:1fr 1fr}.forecast-panel,.recovery-panel{padding:20px 16px}}
+
+/* Dashboard surfaces */
+.workspace{max-width:1650px;padding:36px 36px 52px}
+.page-header{padding-bottom:24px;border-bottom:1px solid var(--line);margin-bottom:24px}
+.page-header h1{margin-bottom:5px}
+.page-header p{font-size:14px}
+.sidebar{padding:34px 18px}
+nav button,.sidebar-walkthrough{border-radius:9px;transition:background .18s,color .18s,box-shadow .18s}
+nav button.active{box-shadow:inset 3px 0 #9ed7ae}
+.sidebar-walkthrough{padding:12px;width:100%}
+.panel{box-shadow:0 2px 8px #123e3508,0 12px 30px #123e3507}
+.workspace > .summary-cards{gap:14px}
+.summary-cards>.summary{border:1px solid var(--line);border-radius:12px;background:#fff;padding:20px 22px;min-width:0;box-shadow:0 2px 8px #123e3508}
+.summary h2{font-size:30px;margin:10px 0 6px}
+.summary p{line-height:1.5}
+.ops-grid{display:grid;grid-template-columns:1fr;gap:16px;margin:20px 0}
+.feeder-panel{padding:20px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.feeder-panel h2{grid-column:1/-1;padding:0;margin:0 0 2px}
+.feeder-panel .feeder{width:100%;min-height:0;border:1px solid var(--line);border-radius:9px;padding:14px 16px;background:#f9fbf9;gap:5px;transition:background .18s,border-color .18s,box-shadow .18s,transform .18s}
+.feeder-panel .feeder.selected{background:#e7f2e8;border-color:#6caa83;box-shadow:inset 0 0 0 1px #6caa83}
+.feeder-panel .feeder:hover:not(:disabled){border-color:#579574;background:#edf6ee;transform:translateY(-2px)}
+.feeder b{font-size:15px;margin-bottom:3px}
+.feeder small{font-size:12px}
+.event-controls{padding:22px 24px;display:grid;grid-template-columns:minmax(200px,1fr) minmax(260px,1.1fr);gap:8px 28px;align-items:start}
+.event-controls h2{margin:0;line-height:1.3}
+.event-controls .event-status{grid-column:1;margin:0}
+.event-controls>label{grid-column:2;grid-row:1/span 2}
+.event-controls>p:not(.event-status){grid-column:1/-1;margin:0}
+.event-controls .actions{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:12px;padding-top:18px;border-top:1px solid var(--line)}
+.actions button{min-height:44px}
+button{transition:background .18s,border-color .18s,box-shadow .18s,transform .18s}
+button:hover:not(:disabled){border-color:#79a68a;box-shadow:0 3px 10px #123e3512}
+button:active:not(:disabled){transform:translateY(1px)}
+button.primary:hover:not(:disabled){border-color:#0b4c36;box-shadow:0 4px 12px #12624830}
+button.danger:hover:not(:disabled){background:#fff0ed;border-color:#a33227}
+button:disabled{opacity:.55}
+input:hover,select:hover{border-color:#6b9b80}
+.block,.forecast-panel,.recovery-panel{padding:26px}
+.block .summary-cards>.summary{background:#f8fbf8;box-shadow:none}
+.beneficiary{padding:24px 26px;border:1px solid var(--line);border-radius:12px;background:#eaf3eb}
+.beneficiary h2{font-size:22px}
+.table-wrap{border:1px solid var(--line);border-radius:9px;margin:16px 0}
+tbody tr{transition:background .16s}
+tbody tr:hover{background:#f2f8f3}
+.event-status{letter-spacing:.045em}
+.live{border:1px solid #cfe1d2}
+@media(max-width:1200px){
+  .workspace{padding:28px 24px 40px}
+  .event-controls .actions{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:850px){
+  .workspace{padding:24px 18px 40px}
+  .page-header{padding-bottom:18px}
+  .summary-cards>.summary{padding:17px}
+}
+@media(max-width:600px){
+  .feeder-panel{padding:16px;gap:8px}
+  .feeder-panel .feeder{display:flex;min-height:0;padding:11px 9px;font-size:11px}
+  .feeder-panel .feeder small{font-size:10px}
+  .event-controls{display:block;padding:20px}
+  .event-controls .event-status{margin:8px 0 16px}
+  .event-controls>p:not(.event-status){margin-bottom:8px}
+  .event-controls>label{margin-top:16px}
+  .event-controls .actions{grid-template-columns:1fr 1fr}
+  .block,.forecast-panel,.recovery-panel{padding:20px 16px}
+  .beneficiary{padding:20px 16px}
+  .summary-cards>.summary{padding:15px}
+  .summary h2{font-size:24px}
+}
+@media(prefers-reduced-motion:reduce){
+  button,.feeder-panel .feeder,tbody tr{transition:none}
+  .feeder-panel .feeder:hover:not(:disabled){transform:none}
+}
