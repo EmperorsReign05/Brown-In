@@ -48,7 +48,7 @@ Open [the dashboard](http://localhost:5173) and [API docs](http://localhost:8000
 2. Step +15 min. Expand Failure Theatre and inject gateway loss. Confirm relief drops immediately, and inspect fail-safe CLOSED tickets in Field Work.
 3. Step again to recruit another wave. In Households, filter Dispatched, select a home, switch English/हिन्दी and Skip Tonight. Its relay closes immediately.
 4. Test Medical Override: the API rejects it with `403 MEDICAL_PROTECTED_IMMUTABLE` and persists the audit attempt.
-5. Close Event to simulate four reconnection waves. Audit & Limits shows rebound, downloadable safety/replay evidence, earned credits and receipt verification.
+5. Close Event to simulate four reconnection waves. In Operations, compare immediate, staggered and feeder-aware charging for the same battery energy debt. The table shows projected feeder peak, overload minutes, grid energy drawn and battery energy still owed after four hours. Audit & Limits shows rebound, downloadable safety/replay evidence, earned credits and receipt verification.
 
 All operational times are simulated. Stepping advances 15 minutes, and four control steps complete the one-hour event. Closing also simulates up to 45 minutes of staggered reconnection; battery energy while waiting is accounted for. Reserve-constrained homes reconnect immediately. Emergency Abort immediately restores relays; its recharge staggering is modelled separately. Only contact-confirmed open relays deliver relief; only measured simulated energy earns receipts. SOC, skips, failed gateways and turns persist across events; restarting does not reset them. Use `BROWNIN_DB=/absolute/path/fresh-demo.db` to run a separate fresh demonstration.
 

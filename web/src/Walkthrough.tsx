@@ -9,7 +9,7 @@ export const stops = [
   ['Operations', '[data-tour="step"]', 'Run one interval', 'Click Step +15 min to simulate battery use and update the confirmed reduction.'],
   ['Operations', '[data-tour="delivery"]', 'Check the last interval', 'Read the minutes fully covered and the energy shifted so far. Remaining shortfall shows how many kW were still missing in the last completed interval. A dash means no interval result is available.'],
   ['Operations', '[data-tour="close"]', 'Reconnect the homes', 'Click Close Event to finish participation, model recharging and settle delivered energy.'],
-  ['Operations', '[data-tour="summary"]', 'Read the result', 'Compare the shortage with the highest confirmed reduction during this event. A peak describes one point in time.'],
+  ['Operations', '[data-tour="recovery"]', 'Compare recharge strategies', 'Read the battery energy owed. Compare minutes above the feeder limit and energy still owed after four hours for immediate, staggered and feeder-aware charging. Older events show their archived estimate.'],
   ['Operations', '[data-view="Households"]', 'Meet a household', 'Click Households in the navigation to see who participated and why.'],
   ['Households', '.home-list tbody button', 'Choose a home', 'Click a household ID to open its preview.'],
   ['Households', '.phone', 'Read the household’s view', 'Inspect battery charge, the participation explanation and the option to skip.'],
