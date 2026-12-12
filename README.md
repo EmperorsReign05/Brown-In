@@ -89,3 +89,13 @@ Receipt exports use a fixed allowlist and pseudonymous home IDs. SQLite triggers
 `POST /auth/demo` returns a signed read-only demo credential when `DEMO_MODE=1`; write endpoints reject this token. The local demo permits unauthenticated controller actions. Production identity, physical contacts, SMS delivery and autonomous wall-clock operation are outside this demonstration.
 
 See [Honest Limits](docs/limits.md) for modelling assumptions and validation gaps.
+
+### Verify an event replay
+
+After closing or aborting a new simulated event, open **Audit & Limits** and click **Verify replay**. Compare the recorded and replayed results. **Download replay file** saves the synthetic starting conditions, model version, operator actions and expected outcomes. From the repository root, with the project environment active, rerun that file independently:
+
+```sh
+python -m api.replay E-001-replay.json
+```
+
+Use the downloaded filename. The command uses a temporary in-memory ledger and exits with status 1 on a mismatch. Receipt comparisons cover household amounts, energy, minutes, turns and battery levels. Database-wide receipt numbering and chain integrity have their own **Verify Hash Chain** check. Older events created before starting conditions were recorded require a fresh demonstration.

@@ -19,6 +19,8 @@ export const stops = [
   ['Field Work', '[data-view="Audit & Limits"]', 'Inspect the evidence', 'Click Audit & Limits to review the event record.'],
   ['Audit & Limits', '[data-tour="verify"]', 'Check the receipts', 'Click Verify Hash Chain to check the stored energy receipts.'],
   ['Audit & Limits', '[data-tour="receipts"]', 'Read the receipt result', 'The verification result reports how many receipts were checked and whether the chain is valid.'],
+  ['Audit & Limits', '[data-tour="replay"]', 'Run the event again', 'Click Verify replay. BrownIn repeats the saved actions in a separate simulation.'],
+  ['Audit & Limits', '[data-tour="proof"]', 'Compare both runs', 'Read the original and replay columns. A match means the simulation reproduced the delivery, recharge and household receipts. Download the replay file to repeat the check later.'],
   ['Audit & Limits', '.limits', 'Understand the limits', 'The software uses synthetic data. Review what still needs hardware testing and field measurements.'],
 ] as const;
 export type TourView = typeof stops[number][0];
