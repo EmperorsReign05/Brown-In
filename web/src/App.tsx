@@ -121,7 +121,8 @@ export default function App() {
     try { await api(`/events/${eventId}/inject-fault`, { type, count, home_id: null }); }
     catch (e) { if (type !== 'medical_override' || (e as Data).status !== 403 || (e as Data).code !== 'MEDICAL_PROTECTED_IMMUTABLE') throw e; }
   }, type === 'medical_override' ? 'HTTP 403: MEDICAL_PROTECTED_IMMUTABLE. Rejected attempt recorded in audit.' : 'Fault injected; relay state and repair queue updated. [SIM]');
-  const create = () => act(async () => { const e = await api('/events', { feeder_id: selected }); await api(`/events/${e.event_id}/proposal`); }, 'Event proposed from the live safety envelope. [SIM]').then(ok => { if (ok) advance('[data-tour="create"]'); });
+  const [scenario, setScenario] = useState('sunny');
+  const create = () => act(async () => { const e = await api('/events', { feeder_id: selected, solar_scenario: scenario || null }); await api(`/events/${e.event_id}/proposal`); }, 'Event proposed from the live safety envelope. [SIM]').then(ok => { if (ok) advance('[data-tour="create"]'); });
   const active = state && ['running', 'approved'].includes(state.status);
   const points = state?.series?.length ? state.series : f?.forecast || [];
   const visibleHomes = data?.homes.filter((h: Data) => (!filter || h.exclusion_reason === filter) && h.id.toLowerCase().includes(search.toLowerCase())) || [];
@@ -162,6 +163,10 @@ export default function App() {
                 setProof(null);
               }, 'Recovery saved. The next event starts with these battery levels.').then(ok => { if (ok) advance('[data-tour="apply-charge"]'); })} />}
             <section className="panel event-controls"><h2>{eventId || 'Evening plan'}</h2><p className="event-status">{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Refuse unsafe dispatch' : 'Dispatch recommended'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible homes</p><p>{number(proposal.expected_relief_kw)} kW expected · {number(proposal.deficit_kw)} kW deficit</p></>}
+              <label>Scenario for next event <select disabled={busy || active} value={scenario} onChange={e => setScenario(e.target.value)}>
+                <option value="sunny">10:00 IST shortage, sunny recovery</option><option value="cloudy">10:00 IST shortage, cloudy recovery</option><option value="">Continue at feeder clock</option>
+              </select></label>
+              {state?.solar_scenario && <p>Current event started at 10:00 IST. Assumed grid surplus: {state.solar_scenario === 'sunny' ? '12:00 to 14:00 IST' : 'none on this cloudy day'}.</p>}
               <div className="actions"><button data-tour="create" disabled={busy || active} onClick={create}>Create / Propose Event</button><button data-tour="approve" className="primary" disabled={busy || !proposal || state?.status !== 'proposed' || proposal.recommended_action !== 'dispatch'} onClick={() => eventAction('approve')}>Approve Event</button><button data-tour="step" disabled={busy || !active} onClick={() => eventAction('step')}>Step +15 min</button><button data-tour="close" disabled={busy || !active} onClick={() => eventAction('close')}>Close Event</button><button className="danger" disabled={busy || !state || !['proposed', 'approved', 'running'].includes(state.status)} onClick={() => eventAction('abort')}>Emergency Abort</button></div>
             </section></div>
           <details className="panel block"><summary>Failure Theatre [SIM]</summary><p>Inject a fault and inspect confirmed relief, repair tickets, and the safety case.</p><div className="inline-actions"><button disabled={busy || !active} onClick={() => fault('gateway_loss', 15)}>Inject Gateway Loss (15 devices)</button><button disabled={busy || !eventId || !['proposed', 'approved', 'running'].includes(state?.status)} onClick={() => fault('stale_telemetry', 20)}>Inject Stale Telemetry (20 homes)</button><button disabled={busy || !eventId || !['proposed', 'approved', 'running'].includes(state?.status)} onClick={() => fault('medical_override', 1)}>Test Medical Override (Expect 403 Block)</button></div></details>
@@ -243,6 +248,12 @@ function Recovery({ model }: { model: Data }) {
     </ComposedChart></ResponsiveContainer></div>
     <div className="table-wrap"><table><thead><tr><th>Charging policy</th><th>Peak load</th><th>Above limit</th><th>Grid energy</th><th>Battery debt after 4 h</th></tr></thead>
       <tbody>{chargingPolicies.map(([key, label]) => { const row = model.policies[key]; return <tr key={key}><th>{label}</th><td>{number(row.peak_kw)} kW</td><td>{row.overload_minutes} min</td><td>{number(row.grid_kwh, 2)} kWh</td><td>{number(row.remaining_kwh, 2)} kWh</td></tr>; })}</tbody></table></div>
+    {model.solar_scenario && <><h4>How much charging overlaps grid solar surplus?</h4>
+      <p>Compare the same shortage and charging schedules. The sunny case assumes grid solar surplus from noon to 14:00 IST. The cloudy case assumes none. Homes draw from the feeder and need no rooftop panels. Timing alone cannot establish the electricity source.</p>
+      <div className="table-wrap"><table><thead><tr><th>Policy</th><th>Sunny: inside / outside</th><th>Cloudy: inside / outside</th><th>Battery still owed</th></tr></thead>
+      <tbody>{chargingPolicies.map(([key,label]) => { const row=model.policies[key]; return <tr key={key}><th>{label}</th>
+        <td>{number(row.sunny_inside_kwh,2)} / {number(row.grid_kwh-row.sunny_inside_kwh,2)} kWh</td>
+        <td>0 / {number(row.grid_kwh,2)} kWh</td><td>{number(row.remaining_kwh,2)} kWh</td></tr>; })}</tbody></table></div></>}
     <p>Four-hour projection after all homes reconnect. Other demand falls from the feeder limit to 90% over one hour. Each charger is capped at its home's backed load. Projected charging does not advance the event clock or restore stored charge.</p>
   </section>;
 }
@@ -266,6 +277,7 @@ function OutageComparison({ recovery, busy, apply, relief }: {
     <button data-tour="apply-charge" disabled={busy || elapsed === 16} onClick={() => apply(recovery?.policy ?? choice,slots)}>Apply recharge</button>
     <div data-tour="outage-result">{recovery ? <>
       <p>After {elapsed*15} minutes, chargers have drawn {number(recovery.grid_kwh,2)} kWh. Batteries still need {number(recovery.remaining_kwh,2)} kWh.</p>
+      {recovery.inside_window_kwh != null && <p>Of the grid energy drawn so far, {number(recovery.inside_window_kwh,2)} kWh fell inside the assumed solar-surplus window and {number(recovery.outside_window_kwh,2)} kWh fell outside it.</p>}
       {home ? <><label>Participating home <select value={home.home} onChange={e => setSelected(e.target.value)}>
         {homes.map(row => <option key={row.home}>{row.home}</option>)}</select></label>
         <p>During the first event, homes covered the shortage for {number(relief)} minutes. If power fails now, this home can run its {number(home.load_kw*1000,0)} W backed load for <strong>{number(home.brownin_minutes,0)} minutes</strong> before reaching its 30% reserve.</p>
