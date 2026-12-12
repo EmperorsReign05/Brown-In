@@ -99,6 +99,7 @@ def state(con,e):
             'latest_shortfall_kw': gaps[-1] if gaps else None,
             'largest_shortfall_kw': max(gaps, default=None),
         }
+        delivery['interval_kw'] = intervals
     debt = con.execute('SELECT COALESCE(SUM(kwh), 0) FROM dispatch WHERE event_id=?',
                        (e['id'],)).fetchone()[0] / DISCHARGE_EFFICIENCY
     return {'solar_scenario':e.get('solar_scenario'),'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}

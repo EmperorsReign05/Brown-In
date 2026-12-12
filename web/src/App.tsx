@@ -153,6 +153,7 @@ export default function App() {
               <Metric label="Largest shortfall" value={`${number(state.delivery.largest_shortfall_kw)} kW`} detail="Largest unmet reduction across completed intervals" />
             </div> : <p>{state ? 'Interval delivery records are unavailable for this event.' : 'Create an event and advance one interval to see delivery.'}</p>}
           </section>
+          {state?.delivery && <Alternatives delivery={state.delivery} target={state.deficit_kw} rebound={state.rebound} />}
           <section className="beneficiary"><h2>{number(active ? state.active_homes : proposal?.recruited_homes ?? 0, 0)} homes {active ? 'participating now' : 'proposed'} <span aria-hidden="true">→</span> {number(active ? state.unbacked_neighbours_protected : proposal?.unbacked_neighbours_protected ?? 0, 0)} modelled homes that could benefit</h2><p>[SIM] The model assumes non-enrolled homes lack backup. Income, actual avoided outages and real-world costs have not been measured.</p></section>
           {state && ['closed', 'aborted'].includes(state.status) && <section data-tour="summary" className="panel block"><h2>Event summary [SIM]</h2><p>{state.status === 'aborted' ? 'The event was stopped.' : 'The event has finished.'} The forecast shortage was {number(state.deficit_kw)} kW. The highest recorded confirmed reduction was {number(peakRelief)} kW. This snapshot does not establish coverage throughout the event.</p><p>Open Audit &amp; Limits for the timeline, early releases and receipts.</p></section>}
           <div className="ops-grid"><section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW</small></span><span>{number(x.enrolled_count, 0)} enrolled</span></button>)}</section>
@@ -285,5 +286,23 @@ function OutageComparison({ recovery, busy, apply, relief }: {
         <small>Both estimates start from the same pre-event charge. Ordinary backup assumes the first shortage left this home on grid supply with its battery idle. The second outage is a constant-load simulation.</small>
       </> : <p>No household supplied battery energy during this event.</p>}
     </> : <p>Apply recharge to see how much backup each participating home would have during another outage.</p>}</div>
+  </section>;
+}
+
+function Alternatives({ delivery, target, rebound }: { delivery: Data; target: number; rebound?: Data }) {
+  const [flex, setFlex] = useState(10);
+  const intervals: number[] = delivery.interval_kw ?? [];
+  const rows = [
+    { name: 'Ordinary backup', power: intervals.map(() => 0), battery: 0 },
+    { name: 'Delay flexible loads', power: intervals.map(() => Math.min(target, flex)), battery: 0 },
+    { name: 'BrownIn', power: intervals, battery: delivery.shifted_kwh },
+  ];
+  return <section className="panel block" data-tour="alternatives">
+    <h2>Compare ways to meet this shortage [SIM]</h2>
+    <p>Compare the same {number(target)} kW request over {intervals.length * 15} completed minutes. Change the assumed flexible load to see when delaying appliances could cover it.</p>
+    <label>Flexible load available (kW) <input type="number" min="0" max="10000" value={flex} onChange={e => setFlex(Math.max(0, Math.min(10000, Number(e.target.value) || 0)))} /></label>
+    {intervals.length ? <div className="table-wrap"><table><thead><tr><th>Response</th><th>Minutes fully covered</th><th>Unmet energy</th><th>Household battery energy</th><th>Recharge above limit</th></tr></thead>
+      <tbody>{rows.map(row => <tr key={row.name}><th>{row.name}</th><td>{row.power.filter(kw => target > 0 && kw + 1e-9 >= target).length * 15} min</td><td>{number(row.power.reduce((sum, kw) => sum + Math.max(0, target - kw) * .25, 0),2)} kWh</td><td>{number(row.battery,2)} kWh</td><td>{row.name === 'BrownIn' ? rebound?.policies ? `${rebound.policies.feeder_aware.overload_minutes} min (feeder-aware projection)` : 'Close event to project' : '0 min assumed'}</td></tr>)}</tbody></table></div> : <p>Step the event to compare completed intervals.</p>}
+    <p>Flexible load is an illustrative, fully available assumption. Delayed appliance energy and its later restart are excluded. BrownIn values are simulated delivery from this event; battery energy here is energy supplied to loads during the request.</p>
   </section>;
 }
