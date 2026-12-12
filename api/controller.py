@@ -86,7 +86,20 @@ def snapshot(con,e,rebound_kw=0.0):
 def state(con,e):
     power=relief(con,e)
     hs=households(con,e['feeder_id'])
-    return {'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
+    intervals = [json.loads(row[0])['delivered_kw'] for row in con.execute(
+        "SELECT payload FROM audit WHERE event_id=? AND type='delivery_interval' ORDER BY id",
+        (e['id'],))]
+    delivery = None  # Older events lack interval evidence.
+    if len(intervals) == e['step_index']:
+        target = e['forecast_deficit_kw']
+        gaps = [max(0.0, target - kw) for kw in intervals]
+        delivery = {
+            'covered_minutes': 15 * sum(target > 0 and gap <= 1e-9 for gap in gaps),
+            'shifted_kwh': sum(intervals) * 0.25,
+            'latest_shortfall_kw': gaps[-1] if gaps else None,
+            'largest_shortfall_kw': max(gaps, default=None),
+        }
+    return {'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
 
 def release(con,e,d,reason,status='relay_confirmed_closed'):
     home=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
@@ -127,6 +140,7 @@ def step(con,e):
             release(con,e,d,'STALE_TELEMETRY' if h['online'] else 'GATEWAY_LOSS', 'relay_confirmed_closed' if h['online'] else 'unreachable'); continue
         con.execute('UPDATE home SET soc_est=soc_est-?,soc_true=soc_true-? WHERE id=?',(drop,drop,h['id']))
         con.execute('UPDATE dispatch SET kwh=kwh+?,minutes=minutes+15 WHERE id=?',(energy,d['id']))
+    audit(con, e, 'delivery_interval', {'delivered_kw': relief(con, e)})
     if e['step_index']>=4: return finish(con,e,'closed')
     deficit=e['forecast_deficit_kw']
     if relief(con,e)<deficit*.98 and e['wave']<3:

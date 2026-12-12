@@ -1,4 +1,23 @@
 import ledger
+import pytest
+
+
+def test_delivery_counts_completed_intervals_before_recruitment(client, proposed):
+    path = f'/events/{proposed}'
+    approved = client.post(path + '/approve').json()
+    assert approved['delivery']['latest_shortfall_kw'] is None
+    client.post(path + '/inject-fault', json={'type': 'gateway_loss', 'count': 5})
+    before = client.get(path + '/state').json()
+    step = client.post(path + '/step').json()
+    with ledger.connect() as con:
+        energy = con.execute('SELECT SUM(kwh) FROM dispatch').fetchone()[0]
+    delivery = step['delivery']
+    gap = max(0, before['deficit_kw'] - energy * 4)
+    assert delivery['shifted_kwh'] == pytest.approx(energy)
+    assert delivery['covered_minutes'] == (15 if gap <= 1e-9 else 0)
+    assert delivery['latest_shortfall_kw'] == pytest.approx(gap)
+    assert delivery['largest_shortfall_kw'] == pytest.approx(gap)
+    assert client.post(path + '/close').json()['delivery'] == delivery
 
 def test_full_lifecycle(client,proposed):
     eid=proposed
