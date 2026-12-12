@@ -5,3 +5,18 @@
 @media(max-width:850px){.app-shell{display:block}.sidebar{width:100%;height:auto;position:static;padding:18px}.brand{font-size:24px}nav{display:flex;flex-wrap:wrap;gap:6px;margin-top:18px}nav button{font-size:13px;padding:11px}.operator{display:none}.workspace{padding:24px 16px}.summary-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.household-layout{grid-template-columns:minmax(0,1fr)}.phone{position:static;max-width:440px;width:100%;margin:0 auto}.home-list{max-height:460px}.page-header{align-items:start}h1{font-size:28px}.header-controls label{font-size:12px}.scorecard div{display:block}.scorecard dd{margin-top:8px}.beneficiary h2{font-size:22px}}
 @media(max-width:540px){:root{font-size:16px}.page-header{flex-wrap:wrap}.header-controls{width:100%}.header-controls label{flex-direction:row;align-items:center}.summary{padding:16px 9px}.summary h2{font-size:24px}.ops-grid{display:block}.ops-grid>.panel{margin-bottom:16px}.feeder-panel{padding-bottom:0}.feeder-panel .feeder{display:inline-flex;width:33.333%;padding:14px 10px;font-size:11px;vertical-align:top;min-height:130px}.feeder small{font-size:11px}.actions{grid-template-columns:1fr 1fr}.actions .danger{grid-column:1/-1}.block{padding:20px 16px}.exclusions{grid-template-columns:1fr 1fr;gap:12px}.exclusions dt{font-size:11px}.exclusions dd{font-size:16px}.toolbar label{width:100%}.toolbar input,.toolbar select{font-size:16px}.inline-actions{display:grid}.inline-actions button{text-align:left}.beneficiary h2{font-size:21px}.phone{padding:24px 18px}th,td{padding:12px 10px}.message button{margin:10px 0 0;display:block}.chart{font-size:10px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* Keep the decision controls together and give each result room to be read. */
+.ops-grid{grid-template-columns:minmax(200px,260px) minmax(0,1fr);align-items:start;margin:22px 0}
+.event-controls{grid-column:auto}
+.actions{grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
+.analysis-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;margin:20px 0}
+.forecast-panel,.recovery-panel{padding:24px}
+.recovery-panel .chart{max-width:1100px}
+.outage-panel{margin:20px 0}
+.outage-panel>label{max-width:380px;margin:12px 0}
+.outage-panel [data-tour="outage-result"]{max-width:85ch;margin-top:18px}
+[data-tour="alternatives"]>label{max-width:320px;margin-bottom:18px}
+.tour-card{max-height:calc(100dvh - 24px);overflow:auto}
+@media(max-width:850px){.ops-grid{grid-template-columns:1fr}.event-controls{grid-column:auto}}
+@media(max-width:540px){.ops-grid{display:grid}.ops-grid>.panel{margin-bottom:0}.actions{grid-template-columns:1fr 1fr}.forecast-panel,.recovery-panel{padding:20px 16px}}

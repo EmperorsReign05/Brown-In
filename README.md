@@ -44,6 +44,8 @@ Open [the dashboard](http://localhost:5173) and [API docs](http://localhost:8000
 
 ## Demonstration path
 
+For a plain-language explanation of the event, graphs, battery calculations and reviewer questions, see the [walkthrough guide](docs/walkthrough-guide.md).
+
 1. In Operations, select F-12 and Create / Propose Event. Inspect exclusions and the projected unbacked beneficiary count, then Approve Event.
 2. Step +15 min. Expand Failure Theatre and inject gateway loss. Confirm relief drops immediately, and inspect fail-safe CLOSED tickets in Field Work.
 3. Step again to recruit another wave. In Households, filter Dispatched, select a home, switch English/हिन्दी and Skip Tonight. Its relay closes immediately.

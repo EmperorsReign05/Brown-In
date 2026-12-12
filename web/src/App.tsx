@@ -142,6 +142,16 @@ export default function App() {
       {data && <>
         {view === 'Operations' && <>
           <section className="summary-cards"><Metric label="Reduction needed" value={`${number(state?.deficit_kw ?? f.deficit_kw)} kW`} detail="Forecast shortage on the shared line" /><Metric label="Safely available" value={`${number(f.available_kw)} kW`} detail="Estimated from eligible homes" /><Metric label="Confirmed now" value={`${number(state?.relief_kw ?? 0)} kW`} detail="Simulated homes currently on battery" /><Metric label="Peak confirmed" value={`${number(peakRelief)} kW`} detail="Highest recorded event snapshot, not a duration guarantee" /></section>
+          <div className="ops-grid">
+            <section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW</small></span><span>{number(x.enrolled_count, 0)} enrolled</span></button>)}</section>
+            <section className="panel event-controls"><h2>{eventId || 'Plan an event'}</h2><p className="event-status">{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Refuse unsafe dispatch' : 'Dispatch recommended'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible homes</p><p>{number(proposal.expected_relief_kw)} kW expected · {number(proposal.deficit_kw)} kW deficit</p></>}
+              <label>Scenario for next event <select disabled={busy || active} value={scenario} onChange={e => setScenario(e.target.value)}>
+                <option value="sunny">10:00 IST shortage, sunny recovery</option><option value="cloudy">10:00 IST shortage, cloudy recovery</option><option value="">Continue at feeder clock</option>
+              </select></label>
+              {state?.solar_scenario && <p>Current event started at 10:00 IST. Assumed grid surplus: {state.solar_scenario === 'sunny' ? '12:00 to 14:00 IST' : 'none on this cloudy day'}.</p>}
+              <div className="actions"><button data-tour="create" disabled={busy || active} onClick={create}>Create / Propose Event</button><button data-tour="approve" className="primary" disabled={busy || !proposal || state?.status !== 'proposed' || proposal.recommended_action !== 'dispatch'} onClick={() => eventAction('approve')}>Approve Event</button><button data-tour="step" disabled={busy || !active} onClick={() => eventAction('step')}>Step +15 min</button><button data-tour="close" disabled={busy || !active} onClick={() => eventAction('close')}>Close Event</button><button className="danger" disabled={busy || !state || !['proposed', 'approved', 'running'].includes(state.status)} onClick={() => eventAction('abort')}>Emergency Abort</button></div>
+            </section>
+          </div>
           <section data-tour="delivery" className="panel block">
             <h2>Event delivery [SIM]</h2>
             <p>Each completed 15-minute interval counts toward the 60-minute request. Recharge is tracked separately.</p>
@@ -156,20 +166,15 @@ export default function App() {
           {state?.delivery && <Alternatives delivery={state.delivery} target={state.deficit_kw} rebound={state.rebound} />}
           <section className="beneficiary"><h2>{number(active ? state.active_homes : proposal?.recruited_homes ?? 0, 0)} homes {active ? 'participating now' : 'proposed'} <span aria-hidden="true">→</span> {number(active ? state.unbacked_neighbours_protected : proposal?.unbacked_neighbours_protected ?? 0, 0)} modelled homes that could benefit</h2><p>[SIM] The model assumes non-enrolled homes lack backup. Income, actual avoided outages and real-world costs have not been measured.</p></section>
           {state && ['closed', 'aborted'].includes(state.status) && <section data-tour="summary" className="panel block"><h2>Event summary [SIM]</h2><p>{state.status === 'aborted' ? 'The event was stopped.' : 'The event has finished.'} The forecast shortage was {number(state.deficit_kw)} kW. The highest recorded confirmed reduction was {number(peakRelief)} kW. This snapshot does not establish coverage throughout the event.</p><p>Open Audit &amp; Limits for the timeline, early releases and receipts.</p></section>}
-          <div className="ops-grid"><section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW</small></span><span>{number(x.enrolled_count, 0)} enrolled</span></button>)}</section>
-            <section className="panel forecast-panel"><h2>Load, supply & confirmed relief [SIM]</h2><p>{state?.series?.length ? 'Live controller steps, including staggered reconnection' : 'Seeded twin forecast · create an event to see closed-loop steps'}</p><LoadChart points={points} />{state?.rebound && <Recovery model={state.rebound} />}</section>
-            {state?.rebound?.policies && <OutageComparison key={eventId} recovery={state.applied_recovery} busy={busy}
+          <div className="analysis-grid">
+            <section className="panel forecast-panel"><h2>Load, supply & confirmed relief [SIM]</h2><p>{state?.series?.length ? 'Live controller steps, including staggered reconnection' : 'Seeded twin forecast · create an event to see closed-loop steps'}</p><LoadChart points={points} /></section>
+            {state?.rebound && <section className="panel recovery-panel"><Recovery model={state.rebound} /></section>}
+          </div>
+          {state?.rebound?.policies && <OutageComparison key={eventId} recovery={state.applied_recovery} busy={busy}
               relief={state.delivery?.covered_minutes} apply={(policy, slots) => act(async () => {
                 await api(`/events/${eventId}/recover`, {policy, slots, start_slot:state.applied_recovery?.slots ?? 0});
                 setProof(null);
               }, 'Recovery saved. The next event starts with these battery levels.').then(ok => { if (ok) advance('[data-tour="apply-charge"]'); })} />}
-            <section className="panel event-controls"><h2>{eventId || 'Evening plan'}</h2><p className="event-status">{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Refuse unsafe dispatch' : 'Dispatch recommended'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible homes</p><p>{number(proposal.expected_relief_kw)} kW expected · {number(proposal.deficit_kw)} kW deficit</p></>}
-              <label>Scenario for next event <select disabled={busy || active} value={scenario} onChange={e => setScenario(e.target.value)}>
-                <option value="sunny">10:00 IST shortage, sunny recovery</option><option value="cloudy">10:00 IST shortage, cloudy recovery</option><option value="">Continue at feeder clock</option>
-              </select></label>
-              {state?.solar_scenario && <p>Current event started at 10:00 IST. Assumed grid surplus: {state.solar_scenario === 'sunny' ? '12:00 to 14:00 IST' : 'none on this cloudy day'}.</p>}
-              <div className="actions"><button data-tour="create" disabled={busy || active} onClick={create}>Create / Propose Event</button><button data-tour="approve" className="primary" disabled={busy || !proposal || state?.status !== 'proposed' || proposal.recommended_action !== 'dispatch'} onClick={() => eventAction('approve')}>Approve Event</button><button data-tour="step" disabled={busy || !active} onClick={() => eventAction('step')}>Step +15 min</button><button data-tour="close" disabled={busy || !active} onClick={() => eventAction('close')}>Close Event</button><button className="danger" disabled={busy || !state || !['proposed', 'approved', 'running'].includes(state.status)} onClick={() => eventAction('abort')}>Emergency Abort</button></div>
-            </section></div>
           <details className="panel block"><summary>Failure Theatre [SIM]</summary><p>Inject a fault and inspect confirmed relief, repair tickets, and the safety case.</p><div className="inline-actions"><button disabled={busy || !active} onClick={() => fault('gateway_loss', 15)}>Inject Gateway Loss (15 devices)</button><button disabled={busy || !eventId || !['proposed', 'approved', 'running'].includes(state?.status)} onClick={() => fault('stale_telemetry', 20)}>Inject Stale Telemetry (20 homes)</button><button disabled={busy || !eventId || !['proposed', 'approved', 'running'].includes(state?.status)} onClick={() => fault('medical_override', 1)}>Test Medical Override (Expect 403 Block)</button></div></details>
           {proposal && <section className="panel block"><h2>Envelope exclusions</h2><dl className="exclusions">{Object.entries(proposal.exclusions).map(([code, count]) => <div key={code}><dt>{code.replaceAll('_', ' ')}</dt><dd>{number(count as number, 0)}</dd></div>)}</dl></section>}
         </>}
@@ -201,7 +206,7 @@ export default function App() {
       {welcome && <dialog ref={welcomeDialog} className="welcome-dialog" aria-labelledby="welcome-title" onCancel={event => { event.preventDefault(); dismissWelcome(); }}>
         <p className="welcome-label">WELCOME TO BROWNIN</p>
         <h2 id="welcome-title">Explore how BrownIn works</h2>
-        <p>Take a short walkthrough of the dashboard, households, field work and event results. All data and device actions are simulated.</p>
+        <p>A shared line is short of power. In this simulation, willing homes use their batteries briefly so their neighbours can stay connected. Follow the steps to plan an event, see what happened, and check the evidence. All homes and devices are simulated.</p>
         {error && <p role="status">The controller is unavailable. You can start the walkthrough from the sidebar when it reconnects.</p>}
         <div className="welcome-actions"><button onClick={dismissWelcome}>Skip for now</button><button className="primary" disabled={!data || busy} onClick={() => { dismissWelcome(); go(0); }}>Start walkthrough</button></div>
       </dialog>}
@@ -269,7 +274,7 @@ function OutageComparison({ recovery, busy, apply, relief }: {
   const slots = Math.min(duration, 16 - elapsed);
   const homes: Data[] = recovery?.homes ?? [];
   const home = homes.find(row => row.home === selected) ?? homes[0];
-  return <section className="panel block"><h2>If the power fails again</h2>
+  return <section className="panel block outage-panel"><h2>If the power fails again</h2>
     <p>Choose how to recharge after the first event. Advancing time saves each battery level for the next event on this feeder.</p>
     <label>Charging policy <select disabled={busy || elapsed > 0} value={recovery?.policy ?? choice} onChange={e => setChoice(e.target.value)}>
       {chargingPolicies.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
