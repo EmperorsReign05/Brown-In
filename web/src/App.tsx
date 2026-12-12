@@ -132,6 +132,16 @@ export default function App() {
       {data && <>
         {view === 'Operations' && <>
           <section className="summary-cards"><Metric label="Reduction needed" value={`${number(state?.deficit_kw ?? f.deficit_kw)} kW`} detail="Forecast shortage on the shared line" /><Metric label="Safely available" value={`${number(f.available_kw)} kW`} detail="Estimated from eligible homes" /><Metric label="Confirmed now" value={`${number(state?.relief_kw ?? 0)} kW`} detail="Simulated homes currently on battery" /><Metric label="Peak confirmed" value={`${number(peakRelief)} kW`} detail="Highest recorded event snapshot, not a duration guarantee" /></section>
+          <section data-tour="delivery" className="panel block">
+            <h2>Event delivery [SIM]</h2>
+            <p>Each completed 15-minute interval counts toward the 60-minute request. Recharge is tracked separately.</p>
+            {state?.delivery ? <div className="summary-cards">
+              <Metric label="Fully covered" value={`${number(state.delivery.covered_minutes)} / 60 min`} detail="Time the homes supplied the entire requested reduction" />
+              <Metric label="Energy shifted" value={`${number(state.delivery.shifted_kwh, 2)} kWh`} detail="Battery energy delivered to backed loads during the request" />
+              <Metric label="Remaining shortfall" value={`${number(state.delivery.latest_shortfall_kw)} kW`} detail="Unmet reduction in the last completed interval" />
+              <Metric label="Largest shortfall" value={`${number(state.delivery.largest_shortfall_kw)} kW`} detail="Largest unmet reduction across completed intervals" />
+            </div> : <p>{state ? 'Interval delivery records are unavailable for this event.' : 'Create an event and advance one interval to see delivery.'}</p>}
+          </section>
           <section className="beneficiary"><h2>{number(active ? state.active_homes : proposal?.recruited_homes ?? 0, 0)} homes {active ? 'participating now' : 'proposed'} <span aria-hidden="true">→</span> {number(active ? state.unbacked_neighbours_protected : proposal?.unbacked_neighbours_protected ?? 0, 0)} modelled homes that could benefit</h2><p>[SIM] The model assumes non-enrolled homes lack backup. Income, actual avoided outages and real-world costs have not been measured.</p></section>
           {state && ['closed', 'aborted'].includes(state.status) && <section data-tour="summary" className="panel block"><h2>Event summary [SIM]</h2><p>{state.status === 'aborted' ? 'The event was stopped.' : 'The event has finished.'} The forecast shortage was {number(state.deficit_kw)} kW. The highest recorded confirmed reduction was {number(peakRelief)} kW. This snapshot does not establish coverage throughout the event.</p><p>Open Audit &amp; Limits for the timeline, early releases and receipts.</p></section>}
           <div className="ops-grid"><section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW</small></span><span>{number(x.enrolled_count, 0)} enrolled</span></button>)}</section>

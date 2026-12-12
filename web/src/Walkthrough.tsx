@@ -7,7 +7,7 @@ export const stops = [
   ['Operations', '[data-tour="create"]', 'Create a plan', 'Click Create / Propose Event to check which households can participate.'],
   ['Operations', '[data-tour="approve"]', 'Review the proposal', 'Read the proposed home count and expected reduction above this button. Click Approve Event to start participation.'],
   ['Operations', '[data-tour="step"]', 'Run one interval', 'Click Step +15 min to simulate battery use and update the confirmed reduction.'],
-  ['Operations', '.forecast-panel', 'See what changed', 'Compare the load after participation with available supply. The gap shows whether the model still needs more relief.'],
+  ['Operations', '[data-tour="delivery"]', 'Check the last interval', 'Read the minutes fully covered and the energy shifted so far. Remaining shortfall shows how many kW were still missing in the last completed interval. A dash means no interval result is available.'],
   ['Operations', '[data-tour="close"]', 'Reconnect the homes', 'Click Close Event to finish participation, model recharging and settle delivered energy.'],
   ['Operations', '[data-tour="summary"]', 'Read the result', 'Compare the shortage with the highest confirmed reduction during this event. A peak describes one point in time.'],
   ['Operations', '[data-view="Households"]', 'Meet a household', 'Click Households in the navigation to see who participated and why.'],
