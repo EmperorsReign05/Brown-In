@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from fastapi import HTTPException
 from emulator import Gateway
-from ledger import SIM_EPOCH, append_receipt, export_receipts
+from ledger import SIM_EPOCH, append_receipt
 from policy import select_live
 from rebound import compare_charging, DISCHARGE_EFFICIENCY
 
@@ -193,7 +193,8 @@ def finish(con,e,status):
 def safety_case(con,e):
     p=json.loads(e['proposal_json']) if e['proposal_json'] else proposal(con,e,False)
     ds=[dict(r) for r in con.execute('SELECT d.*,h.soc_est,h.turns FROM dispatch d JOIN home h ON h.id=d.home_id WHERE event_id=?',(e['id'],))]
-    receipts=export_receipts(con)
+    receipts=[dict(row) for row in con.execute('''SELECT r.* FROM receipt r JOIN dispatch d
+        ON d.id=r.dispatch_id WHERE d.event_id=? ORDER BY r.id''',(e['id'],))]
     settled={r['dispatch_id']:r for r in receipts}
     for d in ds:
         if d['id'] in settled:

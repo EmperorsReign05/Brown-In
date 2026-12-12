@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, Header, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 import ledger
@@ -17,10 +17,11 @@ from policy import summ, run, select_live
 from forecasts import benchmark
 from auth import issue_demo_token, read_only_token
 from api import controller as c
+from api import replay as evidence_replay
 
 app=FastAPI(title='BrownIn [SIM] API')
 init_db()
-app.add_middleware(CORSMiddleware,allow_origins=os.getenv('ALLOWED_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(','),allow_methods=['GET','POST'],allow_headers=['Content-Type','Authorization'])
+app.add_middleware(CORSMiddleware,allow_origins=os.getenv('ALLOWED_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(','),allow_methods=['GET','POST'],allow_headers=['Content-Type','Authorization','Idempotency-Key'])
 
 @contextmanager
 def transaction():
@@ -82,37 +83,60 @@ def create_event(payload:EventCreate):
             raise HTTPException(409,'Feeder already has an active event')
         deficit=payload.forecast_deficit_kw if payload.forecast_deficit_kw is not None else feeder['deficit_kw']
         cur=con.execute("INSERT INTO event(feeder_id,forecast_deficit_kw,status,seed,clock,start,uncertainty) VALUES(?,?,'draft',42,?,?,?)",(payload.feeder_id,deficit,clock,c.iso(clock),payload.uncertainty))
+        evidence_replay.capture(con, c.row_event(con, cur.lastrowid))
         return {'label':'[SIM]','event_id':f'E-{cur.lastrowid:03d}','status':'draft',**payload.model_dump(),'forecast_deficit_kw':deficit}
 
 @app.get('/events/{eid}/proposal')
 def proposal(eid:str):
     with transaction() as con:
         e=c.row_event(con,eid)
-        if e['status']=='draft': c.transition(con,e,'proposed')
+        if e['status']=='draft':
+            evidence_replay.record(con,e, 'propose')
+            c.transition(con,e,'proposed')
         if e['status'] in ('approved','running','closed','aborted') and e['proposal_json']: return json.loads(e['proposal_json'])|{'status':e['status']}
         return c.proposal(con,e)
 
 @app.get('/events/{eid}/state')
 def state(eid:str):
     with ledger.connect() as con: return c.state(con,c.row_event(con,eid))
+def event_command(eid, action, token):
+    with transaction() as con:
+        event = c.row_event(con, eid)
+        def run():
+            result = evidence_replay.apply_event(con, event, action)
+            if event['status'] != original_status or action == 'step':
+                evidence_replay.record(con, event, action)
+            return result
+        original_status = event['status']
+        return evidence_replay.once(con, f"{event['id']}/{action}", token, run)
+
 @app.post('/events/{eid}/approve',dependencies=[Depends(read_only_token)])
-def approve(eid:str):
-    with transaction() as con: return c.approve(con,c.row_event(con,eid))
+def approve(eid:str, idempotency_key:str|None=Header(default=None,max_length=128)):
+    return event_command(eid, 'approve', idempotency_key)
 @app.post('/events/{eid}/step',dependencies=[Depends(read_only_token)])
-def step(eid:str):
-    with transaction() as con: return c.step(con,c.row_event(con,eid))
+def step(eid:str, idempotency_key:str|None=Header(default=None,max_length=128)):
+    return event_command(eid, 'step', idempotency_key)
 @app.post('/events/{eid}/close',dependencies=[Depends(read_only_token)])
-def close(eid:str):
-    with transaction() as con: return c.finish(con,c.row_event(con,eid),'closed')
+def close(eid:str, idempotency_key:str|None=Header(default=None,max_length=128)):
+    return event_command(eid, 'close', idempotency_key)
 @app.post('/events/{eid}/abort',dependencies=[Depends(read_only_token)])
-def abort(eid:str):
-    with transaction() as con: return c.finish(con,c.row_event(con,eid),'aborted')
+def abort(eid:str, idempotency_key:str|None=Header(default=None,max_length=128)):
+    return event_command(eid, 'abort', idempotency_key)
 @app.get('/events/{eid}/safety-case')
 def safety_case(eid:str):
     with ledger.connect() as con: return c.safety_case(con,c.row_event(con,eid))
 @app.post('/events/{eid}/replay')
 def replay(eid:str):
     with ledger.connect() as con: return c.safety_case(con,c.row_event(con,eid))['replay']
+
+@app.get('/events/{eid}/replay-package')
+def replay_package(eid:str):
+    with ledger.connect() as con:
+        return evidence_replay.package(con,c.row_event(con,eid))
+
+@app.post('/events/{eid}/verify-replay')
+def verify_replay(eid:str):
+    return evidence_replay.verify(replay_package(eid))
 
 @app.get('/homes')
 def homes(feeder_id:str='F-12'):
@@ -130,15 +154,15 @@ def homes(feeder_id:str='F-12'):
         return {'label':'[SIM]','homes':result}
 
 @app.post('/homes/{hid}/skip',dependencies=[Depends(read_only_token)])
-def skip(hid:str):
+def skip(hid:str, idempotency_key:str|None=Header(default=None,max_length=128)):
     with transaction() as con:
         key=home_key(hid)
-        if not con.execute('SELECT 1 FROM home WHERE id=?',(key,)).fetchone(): raise HTTPException(404,'Unknown home')
-        con.execute("UPDATE home SET skipped=1,exclusion_reason='HOUSEHOLD_SKIPPED' WHERE id=?",(key,))
-        con.execute("INSERT INTO consent(home_id,version,skip_count) VALUES(?,'sim-v1',1) ON CONFLICT(home_id) DO UPDATE SET skip_count=skip_count+1",(key,))
-        for r in con.execute("SELECT * FROM dispatch WHERE home_id=? AND status='relay_confirmed_open'",(key,)).fetchall():
-            e=c.row_event(con,r['event_id']); c.release(con,e,dict(r),'REVOKED_MID_EVENT'); c.snapshot(con,e)
-        return {'home_id':c.public_id(key),'skipped':True,'label':'[SIM]'}
+        def run():
+            for row in con.execute("""SELECT e.* FROM event e JOIN home h ON e.feeder_id=h.feeder_id
+                                    WHERE h.id=? AND e.status IN ('draft','proposed','approved','running')""",(key,)):
+                evidence_replay.record(con,dict(row),'skip',home_id=key)
+            return evidence_replay.skip_home(con,key)
+        return evidence_replay.once(con, f'home/{key}/skip', idempotency_key, run)
 
 @app.post('/homes/{hid}/commissioning',dependencies=[Depends(read_only_token)])
 def commissioning(hid:str,payload:Commission):
@@ -158,35 +182,9 @@ def inject_fault(eid:str,payload:Fault):
     blocked=False
     with transaction() as con:
         e=c.row_event(con,eid)
-        if e['status'] not in ('approved','running','proposed'): raise HTTPException(409,'Fault injection requires an active or proposed event')
-        hs=c.households(con,e['feeder_id'])
-        if payload.home_id:
-            hs=[h for h in hs if h['id']==home_key(payload.home_id)]
-            if not hs: raise HTTPException(404,'Unknown feeder home')
-        if payload.type=='medical_override':
-            selected=[h for h in hs if h['medical']][:1]
-            if not selected: raise HTTPException(404,'No medical-protected home selected')
-            blocked=True
-        elif payload.type=='gateway_loss':
-            ids={d['home_id'] for d in c.confirmed(con,e)}
-            selected=[h for h in hs if h['id'] in ids][:payload.count]
-            if not selected: raise HTTPException(409,'Gateway loss requires a confirmed open relay')
-            for h in selected:
-                g=c.gateway(h); g.fail()
-                con.execute('UPDATE home SET online=0 WHERE id=?',(h['id'],))
-                d=dict(con.execute('SELECT * FROM dispatch WHERE event_id=? AND home_id=?',(e['id'],h['id'])).fetchone())
-                c.release(con,e,d,'GATEWAY_LOSS','unreachable')
-                con.execute('INSERT INTO ticket(home_id,event_id,due_ts) VALUES(?,?,?)',(h['id'],e['id'],e['clock']+86400))
-        else:
-            # Prefer otherwise eligible homes so the exclusion is visible immediately.
-            hs.sort(key=lambda h:(not h['enrolled'],h['medical'],h['skipped'],h['id']))
-            selected=hs[:payload.count]
-            for h in selected:
-                con.execute('UPDATE home SET last_telemetry_ts=? WHERE id=?',(e['clock']-121,h['id']))
-                d=con.execute("SELECT * FROM dispatch WHERE event_id=? AND home_id=? AND status='relay_confirmed_open'",(e['id'],h['id'])).fetchone()
-                if d: c.release(con,e,dict(d),'STALE_TELEMETRY')
-        result={'type':payload.type,'count':len(selected),'home_ids':[c.public_id(h['id']) for h in selected],'code':'MEDICAL_PROTECTED_IMMUTABLE' if blocked else 'FAULT_INJECTED','label':'[SIM]'}
-        c.audit(con,e,'fault',result); c.snapshot(con,e)
+        result=evidence_replay.inject(con,e,payload.type,payload.count,home_key(payload.home_id) if payload.home_id else None)
+        evidence_replay.record(con,e,'fault',kind=payload.type,count=payload.count,home_id=home_key(payload.home_id) if payload.home_id else None)
+        blocked=payload.type=='medical_override'
     # Commit the rejected attempt to the audit before returning HTTP 403.
     if blocked: raise HTTPException(403,result)
     return result

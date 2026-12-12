@@ -20,39 +20,46 @@ def connect(path=None):
 
 def init_db(path=None):
     with connect(path) as con:
-        con.executescript('''
-        CREATE TABLE IF NOT EXISTS home (id INTEGER PRIMARY KEY, feeder_id TEXT, enrolled INTEGER, medical INTEGER, language TEXT, inverter_model TEXT, battery_type TEXT, battery_nameplate_kwh REAL, battery_age_months INTEGER, backed_share REAL);
-        CREATE TABLE IF NOT EXISTS device (id INTEGER PRIMARY KEY, home_id INTEGER, key_id TEXT, last_heartbeat TEXT, relay_state TEXT, fw_version TEXT);
-        CREATE TABLE IF NOT EXISTS event (id INTEGER PRIMARY KEY, feeder_id TEXT, start TEXT, end TEXT, forecast_deficit_kw REAL, status TEXT, approved_by TEXT);
-        CREATE TABLE IF NOT EXISTS dispatch (id INTEGER PRIMARY KEY, event_id INTEGER, home_id INTEGER, wave INTEGER, commanded_at TEXT, acked_at TEXT, released_at TEXT, release_reason TEXT);
-        CREATE TABLE IF NOT EXISTS telemetry (device_id INTEGER, ts TEXT, soc_est REAL, relay_state TEXT, backed_kw REAL);
-        CREATE TABLE IF NOT EXISTS receipt (id INTEGER PRIMARY KEY, dispatch_id INTEGER, kwh_shifted REAL, minutes REAL, soc_before REAL, soc_after REAL, turns_after INTEGER, signature TEXT);
-        CREATE TABLE IF NOT EXISTS consent (home_id INTEGER PRIMARY KEY, version TEXT, accepted_at TEXT, skip_count INTEGER);
-        CREATE TABLE IF NOT EXISTS feeder (id TEXT PRIMARY KEY, risk TEXT, deficit_kw REAL, base_kw REAL, seed INTEGER);
-        CREATE TABLE IF NOT EXISTS snapshot (id INTEGER PRIMARY KEY, event_id INTEGER, payload TEXT);
-        CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, event_id INTEGER, type TEXT, payload TEXT, ts REAL);
-        CREATE TABLE IF NOT EXISTS ticket (id INTEGER PRIMARY KEY, home_id INTEGER, event_id INTEGER, status TEXT DEFAULT 'urgent', relay_state TEXT DEFAULT 'closed', due_ts REAL);
-        CREATE TABLE IF NOT EXISTS commissioning (home_id INTEGER, item TEXT, checked INTEGER, PRIMARY KEY(home_id,item));
-        ''')
-        columns = {
-            'home': {'soc_est':'REAL DEFAULT 0.9', 'soc_true':'REAL DEFAULT 0.9', 'turns':'INTEGER DEFAULT 0', 'skipped':'INTEGER DEFAULT 0', 'backed_kw':'REAL DEFAULT 0.2', 'last_telemetry_ts':'REAL', 'exclusion_reason':'TEXT', 'cap_kwh':'REAL DEFAULT 1.8', 'base_kw':'REAL DEFAULT 0.4', 'online':'INTEGER DEFAULT 1', 'reach':'REAL DEFAULT 1'},
-            'event': {'seed':'INTEGER DEFAULT 42', 'step_index':'INTEGER DEFAULT 0', 'wave':'INTEGER DEFAULT 0', 'clock':'REAL', 'proposal_json':'TEXT', 'rebound_json':'TEXT', 'uncertainty':'REAL DEFAULT 0.07'},
-            'dispatch': {'status':"TEXT DEFAULT 'commanded'", 'soc_before':'REAL', 'kwh':'REAL DEFAULT 0', 'minutes':'REAL DEFAULT 0', 'confirmed_at':'REAL'},
-            'receipt': {'home_id':'TEXT', 'credit':'REAL DEFAULT 0', 'prev_hash':'TEXT', 'receipt_hash':'TEXT'},
-        }
-        for table, additions in columns.items():
-            existing = {r['name'] for r in con.execute(f'PRAGMA table_info({table})')}
-            for name, kind in additions.items():
-                if name not in existing:
-                    con.execute(f'ALTER TABLE {table} ADD COLUMN {name} {kind}')
-        con.executescript('''
-        CREATE TRIGGER IF NOT EXISTS receipt_no_update BEFORE UPDATE ON receipt BEGIN SELECT RAISE(ABORT, 'append-only receipt'); END;
-        CREATE TRIGGER IF NOT EXISTS receipt_no_delete BEFORE DELETE ON receipt BEGIN SELECT RAISE(ABORT, 'append-only receipt'); END;
-        CREATE UNIQUE INDEX IF NOT EXISTS one_consent_per_home ON consent(home_id);
-        CREATE UNIQUE INDEX IF NOT EXISTS one_receipt_per_dispatch ON receipt(dispatch_id);
-        CREATE UNIQUE INDEX IF NOT EXISTS one_dispatch_per_event_home ON dispatch(event_id,home_id);
-        ''')
+        create_schema(con)
         seed_feeders(con)
+
+def create_schema(con):
+    con.executescript('''
+    CREATE TABLE IF NOT EXISTS home (id INTEGER PRIMARY KEY, feeder_id TEXT, enrolled INTEGER, medical INTEGER, language TEXT, inverter_model TEXT, battery_type TEXT, battery_nameplate_kwh REAL, battery_age_months INTEGER, backed_share REAL);
+    CREATE TABLE IF NOT EXISTS device (id INTEGER PRIMARY KEY, home_id INTEGER, key_id TEXT, last_heartbeat TEXT, relay_state TEXT, fw_version TEXT);
+    CREATE TABLE IF NOT EXISTS event (id INTEGER PRIMARY KEY, feeder_id TEXT, start TEXT, end TEXT, forecast_deficit_kw REAL, status TEXT, approved_by TEXT);
+    CREATE TABLE IF NOT EXISTS dispatch (id INTEGER PRIMARY KEY, event_id INTEGER, home_id INTEGER, wave INTEGER, commanded_at TEXT, acked_at TEXT, released_at TEXT, release_reason TEXT);
+    CREATE TABLE IF NOT EXISTS telemetry (device_id INTEGER, ts TEXT, soc_est REAL, relay_state TEXT, backed_kw REAL);
+    CREATE TABLE IF NOT EXISTS receipt (id INTEGER PRIMARY KEY, dispatch_id INTEGER, kwh_shifted REAL, minutes REAL, soc_before REAL, soc_after REAL, turns_after INTEGER, signature TEXT);
+    CREATE TABLE IF NOT EXISTS consent (home_id INTEGER PRIMARY KEY, version TEXT, accepted_at TEXT, skip_count INTEGER);
+    CREATE TABLE IF NOT EXISTS feeder (id TEXT PRIMARY KEY, risk TEXT, deficit_kw REAL, base_kw REAL, seed INTEGER);
+    CREATE TABLE IF NOT EXISTS replay_start (event_id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS replay_action (id INTEGER PRIMARY KEY, event_id INTEGER, payload TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS request_result (scope TEXT, token TEXT, response TEXT, PRIMARY KEY(scope, token));
+        CREATE TABLE IF NOT EXISTS snapshot (id INTEGER PRIMARY KEY, event_id INTEGER, payload TEXT);
+    CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY, event_id INTEGER, type TEXT, payload TEXT, ts REAL);
+    CREATE TABLE IF NOT EXISTS ticket (id INTEGER PRIMARY KEY, home_id INTEGER, event_id INTEGER, status TEXT DEFAULT 'urgent', relay_state TEXT DEFAULT 'closed', due_ts REAL);
+    CREATE TABLE IF NOT EXISTS commissioning (home_id INTEGER, item TEXT, checked INTEGER, PRIMARY KEY(home_id,item));
+    ''')
+    columns = {
+        'home': {'soc_est':'REAL DEFAULT 0.9', 'soc_true':'REAL DEFAULT 0.9', 'turns':'INTEGER DEFAULT 0', 'skipped':'INTEGER DEFAULT 0', 'backed_kw':'REAL DEFAULT 0.2', 'last_telemetry_ts':'REAL', 'exclusion_reason':'TEXT', 'cap_kwh':'REAL DEFAULT 1.8', 'base_kw':'REAL DEFAULT 0.4', 'online':'INTEGER DEFAULT 1', 'reach':'REAL DEFAULT 1'},
+        'event': {'seed':'INTEGER DEFAULT 42', 'step_index':'INTEGER DEFAULT 0', 'wave':'INTEGER DEFAULT 0', 'clock':'REAL', 'proposal_json':'TEXT', 'rebound_json':'TEXT', 'uncertainty':'REAL DEFAULT 0.07'},
+        'dispatch': {'status':"TEXT DEFAULT 'commanded'", 'soc_before':'REAL', 'kwh':'REAL DEFAULT 0', 'minutes':'REAL DEFAULT 0', 'confirmed_at':'REAL'},
+        'receipt': {'home_id':'TEXT', 'credit':'REAL DEFAULT 0', 'prev_hash':'TEXT', 'receipt_hash':'TEXT'},
+    }
+    for table, additions in columns.items():
+        existing = {r['name'] for r in con.execute(f'PRAGMA table_info({table})')}
+        for name, kind in additions.items():
+            if name not in existing:
+                con.execute(f'ALTER TABLE {table} ADD COLUMN {name} {kind}')
+    con.executescript('''
+    CREATE TRIGGER IF NOT EXISTS receipt_no_update BEFORE UPDATE ON receipt BEGIN SELECT RAISE(ABORT, 'append-only receipt'); END;
+    CREATE TRIGGER IF NOT EXISTS receipt_no_delete BEFORE DELETE ON receipt BEGIN SELECT RAISE(ABORT, 'append-only receipt'); END;
+    CREATE UNIQUE INDEX IF NOT EXISTS one_consent_per_home ON consent(home_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS one_receipt_per_dispatch ON receipt(dispatch_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS one_dispatch_per_event_home ON dispatch(event_id,home_id);
+    ''')
+
 
 SIM_EPOCH = 1796211000.0
 
