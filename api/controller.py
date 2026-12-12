@@ -101,7 +101,7 @@ def state(con,e):
         }
     debt = con.execute('SELECT COALESCE(SUM(kwh), 0) FROM dispatch WHERE event_id=?',
                        (e['id'],)).fetchone()[0] / DISCHARGE_EFFICIENCY
-    return {'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
+    return {'solar_scenario':e.get('solar_scenario'),'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
 
 def release(con,e,d,reason,status='relay_confirmed_closed'):
     home=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
@@ -186,6 +186,17 @@ def finish(con,e,status):
                           ON d.home_id=h.id WHERE d.event_id=? AND d.kwh>0 ORDER BY h.id""",
                         (e['id'],)).fetchall()
     curve = compare_charging(homes, baseline, limit)
+    if e.get('solar_scenario'):
+        # All intervals align with quarter-hours. Only the assumed grid signal changes
+        # between cases, so their dispatch and charger schedules remain comparable.
+        curve['solar_scenario'] = e['solar_scenario']
+        for point in curve['curve']:
+            local_minutes = ((e['clock'] / 60) + 330 + point['minute']) % 1440
+            point['sunny_window'] = 12 * 60 <= local_minutes < 14 * 60
+            point['inside_window'] = point['sunny_window'] and e['solar_scenario'] == 'sunny'
+        for key, metrics in curve['policies'].items():
+            inside = sum((p[key] - p['baseline_kw']) * .25 for p in curve['curve'] if p['sunny_window'])
+            metrics['sunny_inside_kwh'] = min(metrics['grid_kwh'], max(0.0, inside))
     con.execute('UPDATE event SET rebound_json=?,end=? WHERE id=?',(json.dumps(curve),iso(e['clock']),e['id'])); e['rebound_json']=json.dumps(curve)
     transition(con,e,status)
     return state(con,e)
@@ -227,9 +238,13 @@ def recover(con, event, policy, start_slot, slots):
     initial = debts.copy()
     caps = [h['backed_kw'] for h in homes]
     grid = prior.get('grid_kwh', 0.0)
+    inside = prior.get('inside_window_kwh', 0.0)
     for slot in range(start_slot, start_slot + slots):
         point = projection['curve'][slot]
-        grid += charge_interval(debts,caps,policy,slot,point['baseline_kw'],point['limit_kw']) * .25
+        drawn = charge_interval(debts,caps,policy,slot,point['baseline_kw'],point['limit_kw']) * .25
+        grid += drawn
+        if point.get('inside_window'):
+            inside += drawn
     rows = []
     for home, before, after in zip(homes,initial,debts):
         gain = (before - after) / home['cap_kwh']
@@ -243,6 +258,8 @@ def recover(con, event, policy, start_slot, slots):
         rows.append({'home':public_id(home['id']), 'load_kw':home['backed_kw'], 'remaining_kwh':after,
                      'ordinary_minutes':ordinary,'brownin_minutes':available,'soc_est':soc})
     result = {'slots':start_slot+slots,'policy':policy,'grid_kwh':grid,'remaining_kwh':sum(debts),'homes':rows}
+    if projection.get('solar_scenario'):
+        result.update(inside_window_kwh=inside, outside_window_kwh=grid-inside)
     clock = event['clock'] + slots * 900
     con.execute('UPDATE event SET clock=?,recovery_json=? WHERE id=?',(clock,json.dumps(result),event['id']))
     con.execute('UPDATE home SET last_telemetry_ts=? WHERE feeder_id=? AND online=1 AND last_telemetry_ts>=?',

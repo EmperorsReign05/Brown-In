@@ -30,6 +30,7 @@ def transaction():
         yield con
 
 class EventCreate(BaseModel):
+    solar_scenario: Literal['sunny','cloudy'] | None = None
     feeder_id:str='F-12'
     forecast_deficit_kw:float|None=Field(default=None,ge=0,le=10000,allow_inf_nan=False)
     uncertainty:float=Field(default=.07,ge=0,le=1,allow_inf_nan=False)
@@ -83,6 +84,13 @@ def create_event(payload:EventCreate):
             raise HTTPException(409,'Feeder already has an active event')
         deficit=payload.forecast_deficit_kw if payload.forecast_deficit_kw is not None else feeder['deficit_kw']
         cur=con.execute("INSERT INTO event(feeder_id,forecast_deficit_kw,status,seed,clock,start,uncertainty) VALUES(?,?,'draft',42,?,?,?)",(payload.feeder_id,deficit,clock,c.iso(clock),payload.uncertainty))
+        if payload.solar_scenario:
+            # Next 10:00 IST, including today if the feeder clock is already there.
+            start = clock + (4.5 * 3600 - clock % 86400) % 86400
+            con.execute('UPDATE event SET clock=?,start=?,solar_scenario=? WHERE id=?',
+                        (start,c.iso(start),payload.solar_scenario,cur.lastrowid))
+            con.execute("""UPDATE home SET last_telemetry_ts=? WHERE feeder_id=?
+                        AND online=1 AND last_telemetry_ts>=?""",(start,payload.feeder_id,clock-120))
         evidence_replay.capture(con, c.row_event(con, cur.lastrowid))
         return {'label':'[SIM]','event_id':f'E-{cur.lastrowid:03d}','status':'draft',**payload.model_dump(),'forecast_deficit_kw':deficit}
 
