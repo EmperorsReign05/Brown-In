@@ -129,6 +129,22 @@ def safety_case(eid:str):
 def replay(eid:str):
     with ledger.connect() as con: return c.safety_case(con,c.row_event(con,eid))['replay']
 
+class RecoveryRequest(BaseModel):
+    policy: Literal['immediate','staggered','feeder_aware']
+    start_slot: int = Field(ge=0,le=15)
+    slots: int = Field(ge=1,le=16)
+
+@app.post('/events/{eid}/recover',dependencies=[Depends(read_only_token)])
+def recover(eid:str, payload:RecoveryRequest):
+    with transaction() as con:
+        event=c.row_event(con,eid)
+        params=payload.model_dump()
+        def run():
+            result=c.recover(con,event,**params)
+            evidence_replay.record(con,event,'recover',**params)
+            return result
+        return evidence_replay.once(con,f"{event['id']}/recover",json.dumps(params,sort_keys=True),run)
+
 @app.get('/events/{eid}/replay-package')
 def replay_package(eid:str):
     with ledger.connect() as con:

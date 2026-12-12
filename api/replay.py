@@ -94,6 +94,7 @@ def outcome(con,event):
         r.credit,r.soc_before,r.soc_after,r.turns_after FROM receipt r JOIN dispatch d
         ON r.dispatch_id=d.id WHERE d.event_id=? ORDER BY r.home_id""",(event['id'],))]
     return {'status':state['status'], 'delivery':state['delivery'], 'battery_debt_kwh':state['battery_debt_kwh'],
+            **({'applied_recovery':state['applied_recovery']} if state['applied_recovery'] else {}),
             'recovery':state['rebound'], 'receipts':receipts, 'timeline':state['series']}
 
 
@@ -149,7 +150,9 @@ def verify(bundle):
             event=c.row_event(con,eid)
             action=command['action']
             try:
-                if action=='skip':
+                if action=='recover':
+                    c.recover(con,event,command['policy'],command['start_slot'],command['slots'])
+                elif action=='skip':
                     skip_home(con,command['home_id'])
                 elif action=='fault':
                     inject(con,event,command['kind'],command['count'],command['home_id'])

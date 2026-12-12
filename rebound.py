@@ -29,16 +29,7 @@ def compare_charging(homes, baseline_kw, limit_kw):
         overloaded = 0
         peak = 0.0
         for slot, base in enumerate(baseline_kw):
-            requests = [min(cap, debt / (0.25 * CHARGE_EFFICIENCY))
-                        if policy != 'staggered' or slot >= i % 4 else 0.0
-                        for i, (debt, cap) in enumerate(zip(remaining, caps))]
-            requested = sum(requests)
-            scale = 1.0
-            if policy == 'feeder_aware' and requested:
-                scale = min(1.0, max(0.0, limit_kw - base) / requested)
-            draw = requested * scale
-            for i, kw in enumerate(requests):
-                remaining[i] = max(0.0, remaining[i] - kw * scale * 0.25 * CHARGE_EFFICIENCY)
+            draw = charge_interval(remaining, caps, policy, slot, base, limit_kw)
             grid_kwh += draw * 0.25
             peak = max(peak, base + draw)
             overloaded += 15 if base + draw > limit_kw + 1e-9 else 0
@@ -48,3 +39,18 @@ def compare_charging(homes, baseline_kw, limit_kw):
         result['policies'][policy] = {'grid_kwh': grid_kwh, 'remaining_kwh': sum(remaining),
                                       'peak_kw': peak, 'overload_minutes': overloaded}
     return result
+
+
+def charge_interval(remaining, caps, policy, slot, base, limit_kw):
+    """Apply one quarter-hour to per-home battery debts and return grid draw in kW."""
+    requests = [min(cap, debt / (0.25 * CHARGE_EFFICIENCY))
+                if policy != 'staggered' or slot >= i % 4 else 0.0
+                for i, (debt, cap) in enumerate(zip(remaining, caps))]
+    requested = sum(requests)
+    scale = 1.0
+    if policy == 'feeder_aware' and requested:
+        scale = min(1.0, max(0.0, limit_kw - base) / requested)
+    draw = requested * scale
+    for i, kw in enumerate(requests):
+        remaining[i] = max(0.0, remaining[i] - kw * scale * 0.25 * CHARGE_EFFICIENCY)
+    return draw
