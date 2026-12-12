@@ -156,6 +156,11 @@ export default function App() {
           {state && ['closed', 'aborted'].includes(state.status) && <section data-tour="summary" className="panel block"><h2>Event summary [SIM]</h2><p>{state.status === 'aborted' ? 'The event was stopped.' : 'The event has finished.'} The forecast shortage was {number(state.deficit_kw)} kW. The highest recorded confirmed reduction was {number(peakRelief)} kW. This snapshot does not establish coverage throughout the event.</p><p>Open Audit &amp; Limits for the timeline, early releases and receipts.</p></section>}
           <div className="ops-grid"><section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW</small></span><span>{number(x.enrolled_count, 0)} enrolled</span></button>)}</section>
             <section className="panel forecast-panel"><h2>Load, supply & confirmed relief [SIM]</h2><p>{state?.series?.length ? 'Live controller steps, including staggered reconnection' : 'Seeded twin forecast · create an event to see closed-loop steps'}</p><LoadChart points={points} />{state?.rebound && <Recovery model={state.rebound} />}</section>
+            {state?.rebound?.policies && <OutageComparison key={eventId} recovery={state.applied_recovery} busy={busy}
+              relief={state.delivery?.covered_minutes} apply={(policy, slots) => act(async () => {
+                await api(`/events/${eventId}/recover`, {policy, slots, start_slot:state.applied_recovery?.slots ?? 0});
+                setProof(null);
+              }, 'Recovery saved. The next event starts with these battery levels.').then(ok => { if (ok) advance('[data-tour="apply-charge"]'); })} />}
             <section className="panel event-controls"><h2>{eventId || 'Evening plan'}</h2><p className="event-status">{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Refuse unsafe dispatch' : 'Dispatch recommended'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible homes</p><p>{number(proposal.expected_relief_kw)} kW expected · {number(proposal.deficit_kw)} kW deficit</p></>}
               <div className="actions"><button data-tour="create" disabled={busy || active} onClick={create}>Create / Propose Event</button><button data-tour="approve" className="primary" disabled={busy || !proposal || state?.status !== 'proposed' || proposal.recommended_action !== 'dispatch'} onClick={() => eventAction('approve')}>Approve Event</button><button data-tour="step" disabled={busy || !active} onClick={() => eventAction('step')}>Step +15 min</button><button data-tour="close" disabled={busy || !active} onClick={() => eventAction('close')}>Close Event</button><button className="danger" disabled={busy || !state || !['proposed', 'approved', 'running'].includes(state.status)} onClick={() => eventAction('abort')}>Emergency Abort</button></div>
             </section></div>
@@ -195,12 +200,14 @@ export default function App() {
         <div className="welcome-actions"><button onClick={dismissWelcome}>Skip for now</button><button className="primary" disabled={!data || busy} onClick={() => { dismissWelcome(); go(0); }}>Start walkthrough</button></div>
       </dialog>}
       {data && tour !== null && <Walkthrough index={tour} busy={busy}
-        action={[2, 3, 4, 6, 8, 9, 11, 14, 15, 17].includes(tour)}
+        action={[2, 3, 4, 6, 8, 10, 11, 13, 16, 17, 19].includes(tour)}
         hint={error || (tour === 2 && active ? 'An event is already active. Continue to the next step.' :
           tour === 3 && proposal?.recommended_action === 'refuse_unsafe' ? 'The plan was refused. Continue to explore the other views.' :
           tour === 3 && state?.status !== 'proposed' ? 'No plan awaits approval. Continue to the next step.' :
           [4, 6].includes(tour) && !active ? 'No event is active. Continue to the next step.' :
-          tour === 17 && !['closed','aborted'].includes(state?.status) ? 'Finish an event to enable replay verification, or continue.' :
+          tour === 19 && !['closed','aborted'].includes(state?.status) ? 'Finish an event to enable replay verification, or continue.' :
+          [8,9].includes(tour) && !state?.rebound?.policies ? 'Finish a new event to compare backup after recovery.' :
+          tour === 8 && state?.applied_recovery?.slots === 16 ? 'Recovery is complete. Continue to the comparison.' :
           tour === 7 && !['closed', 'aborted'].includes(state?.status) ? 'A summary appears after the event finishes.' : undefined)}
         move={offset => go(tour + offset)} exit={() => setTour(null)} />}
       <footer>BrownIn [SIM] · Local synthetic evidence. Physical and field validation remain untested.</footer>
@@ -237,5 +244,34 @@ function Recovery({ model }: { model: Data }) {
     <div className="table-wrap"><table><thead><tr><th>Charging policy</th><th>Peak load</th><th>Above limit</th><th>Grid energy</th><th>Battery debt after 4 h</th></tr></thead>
       <tbody>{chargingPolicies.map(([key, label]) => { const row = model.policies[key]; return <tr key={key}><th>{label}</th><td>{number(row.peak_kw)} kW</td><td>{row.overload_minutes} min</td><td>{number(row.grid_kwh, 2)} kWh</td><td>{number(row.remaining_kwh, 2)} kWh</td></tr>; })}</tbody></table></div>
     <p>Four-hour projection after all homes reconnect. Other demand falls from the feeder limit to 90% over one hour. Each charger is capped at its home's backed load. Projected charging does not advance the event clock or restore stored charge.</p>
+  </section>;
+}
+
+function OutageComparison({ recovery, busy, apply, relief }: {
+  recovery?: Data; busy: boolean; relief?: number; apply: (policy: string, slots: number) => void;
+}) {
+  const [choice, setChoice] = useState('feeder_aware');
+  const [duration, setDuration] = useState(8);
+  const [selected, setSelected] = useState('');
+  const elapsed = recovery?.slots ?? 0;
+  const slots = Math.min(duration, 16 - elapsed);
+  const homes: Data[] = recovery?.homes ?? [];
+  const home = homes.find(row => row.home === selected) ?? homes[0];
+  return <section className="panel block"><h2>If the power fails again</h2>
+    <p>Choose how to recharge after the first event. Advancing time saves each battery level for the next event on this feeder.</p>
+    <label>Charging policy <select disabled={busy || elapsed > 0} value={recovery?.policy ?? choice} onChange={e => setChoice(e.target.value)}>
+      {chargingPolicies.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+    {elapsed < 16 && <label> Advance by <select disabled={busy} value={slots} onChange={e => setDuration(Number(e.target.value))}>
+      {[...new Set([1,4,8,16].map(n => Math.min(n,16-elapsed)))].map(n => <option key={n} value={n}>{n*15} min</option>)}</select></label>}
+    <button data-tour="apply-charge" disabled={busy || elapsed === 16} onClick={() => apply(recovery?.policy ?? choice,slots)}>Apply recharge</button>
+    <div data-tour="outage-result">{recovery ? <>
+      <p>After {elapsed*15} minutes, chargers have drawn {number(recovery.grid_kwh,2)} kWh. Batteries still need {number(recovery.remaining_kwh,2)} kWh.</p>
+      {home ? <><label>Participating home <select value={home.home} onChange={e => setSelected(e.target.value)}>
+        {homes.map(row => <option key={row.home}>{row.home}</option>)}</select></label>
+        <p>During the first event, homes covered the shortage for {number(relief)} minutes. If power fails now, this home can run its {number(home.load_kw*1000,0)} W backed load for <strong>{number(home.brownin_minutes,0)} minutes</strong> before reaching its 30% reserve.</p>
+        <p>Ordinary backup gives {number(home.ordinary_minutes,0)} minutes at the same load. Helping the feeder used {number(Math.max(0,home.ordinary_minutes-home.brownin_minutes),0)} minutes of that backup after recharge.</p>
+        <small>Both estimates start from the same pre-event charge. Ordinary backup assumes the first shortage left this home on grid supply with its battery idle. The second outage is a constant-load simulation.</small>
+      </> : <p>No household supplied battery energy during this event.</p>}
+    </> : <p>Apply recharge to see how much backup each participating home would have during another outage.</p>}</div>
   </section>;
 }

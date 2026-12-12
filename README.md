@@ -99,3 +99,5 @@ python -m api.replay E-001-replay.json
 ```
 
 Use the downloaded filename. The command uses a temporary in-memory ledger and exits with status 1 on a mismatch. Receipt comparisons cover household amounts, energy, minutes, turns and battery levels. Database-wide receipt numbering and chain integrity have their own **Verify Hash Chain** check. Older events created before starting conditions were recorded require a fresh demonstration.
+
+After closing an event, use **If the power fails again** in Operations. Choose a charging policy and advance recovery by 15 minutes to four hours. Inspect a participating home's backup at its stated load and compare it with ordinary backup at the same 30% reserve. The next event on this feeder uses the saved charge levels. Replay also checks each recovery action and its household results.

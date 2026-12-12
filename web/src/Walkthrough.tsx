@@ -10,6 +10,8 @@ export const stops = [
   ['Operations', '[data-tour="delivery"]', 'Check the last interval', 'Read the minutes fully covered and the energy shifted so far. Remaining shortfall shows how many kW were still missing in the last completed interval. A dash means no interval result is available.'],
   ['Operations', '[data-tour="close"]', 'Reconnect the homes', 'Click Close Event to finish participation, model recharging and settle delivered energy.'],
   ['Operations', '[data-tour="recovery"]', 'Compare recharge strategies', 'Read the battery energy owed. Compare minutes above the feeder limit and energy still owed after four hours for immediate, staggered and feeder-aware charging. Older events show their archived estimate.'],
+  ['Operations', '[data-tour="apply-charge"]', 'Give the batteries time to recharge', 'Choose a policy and duration above the button. Click Apply recharge to save the simulated charge each home actually received.'],
+  ['Operations', '[data-tour="outage-result"]', 'What if power fails again?', 'Choose a participating home. Compare its backup minutes after helping the feeder with the minutes it would have had if its battery had stayed idle. Both use the same appliance load and reserve.'],
   ['Operations', '[data-view="Households"]', 'Meet a household', 'Click Households in the navigation to see who participated and why.'],
   ['Households', '.home-list tbody button', 'Choose a home', 'Click a household ID to open its preview.'],
   ['Households', '.phone', 'Read the household’s view', 'Inspect battery charge, the participation explanation and the option to skip.'],
