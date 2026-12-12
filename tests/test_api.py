@@ -17,7 +17,13 @@ def test_delivery_counts_completed_intervals_before_recruitment(client, proposed
     assert delivery['covered_minutes'] == (15 if gap <= 1e-9 else 0)
     assert delivery['latest_shortfall_kw'] == pytest.approx(gap)
     assert delivery['largest_shortfall_kw'] == pytest.approx(gap)
-    assert client.post(path + '/close').json()['delivery'] == delivery
+    closed = client.post(path + '/close').json()
+    assert closed['delivery'] == delivery
+    with ledger.connect() as con:
+        settled = con.execute('SELECT SUM(kwh) FROM dispatch').fetchone()[0]
+    assert closed['rebound']['battery_debt_kwh'] == pytest.approx(settled / .85)
+    assert closed['rebound']['grid_required_kwh'] == pytest.approx(settled / (.85 * .9))
+    assert client.post(path + '/close').json()['rebound'] == closed['rebound']
 
 def test_full_lifecycle(client,proposed):
     eid=proposed
@@ -146,7 +152,7 @@ def test_abort_releases_immediately_without_advancing_clock(client, proposed):
         clock = con.execute('SELECT clock FROM event').fetchone()[0]
     result = client.post(f'/events/{proposed}/abort').json()
     assert result['status'] == 'aborted' and result['active_homes'] == 0
-    assert len(result['rebound']['curve']) == 4
+    assert result['rebound']['battery_debt_kwh'] == 0
     with ledger.connect() as con:
         assert con.execute('SELECT clock FROM event').fetchone()[0] == clock
         assert con.execute("SELECT COUNT(*) FROM dispatch WHERE status='relay_confirmed_open'").fetchone()[0] == 0

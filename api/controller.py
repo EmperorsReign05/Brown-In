@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from emulator import Gateway
 from ledger import SIM_EPOCH, append_receipt, export_receipts
 from policy import select_live
-from rebound import reconnection_curve
+from rebound import compare_charging, DISCHARGE_EFFICIENCY
 
 LEGAL = {'draft':{'proposed','aborted'},'proposed':{'approved','aborted'},'approved':{'running','aborted','closed'},'running':{'closed','aborted'},'closed':set(),'aborted':set()}
 
@@ -99,7 +99,9 @@ def state(con,e):
             'latest_shortfall_kw': gaps[-1] if gaps else None,
             'largest_shortfall_kw': max(gaps, default=None),
         }
-    return {'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
+    debt = con.execute('SELECT COALESCE(SUM(kwh), 0) FROM dispatch WHERE event_id=?',
+                       (e['id'],)).fetchone()[0] / DISCHARGE_EFFICIENCY
+    return {'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
 
 def release(con,e,d,reason,status='relay_confirmed_closed'):
     home=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
@@ -133,7 +135,7 @@ def step(con,e):
     for d in confirmed(con,e):
         h=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
         energy=h['backed_kw']*.25
-        drop=energy/.85/h['cap_kwh']
+        drop=energy/DISCHARGE_EFFICIENCY/h['cap_kwh']
         if h['soc_est']-.07-drop<=.30:
             release(con,e,d,'SOC_RESERVE_FLOOR'); continue
         if not h['online'] or e['clock']-h['last_telemetry_ts']>120:
@@ -156,33 +158,34 @@ def finish(con,e,status):
     for i,d in enumerate(active):
         home=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
         group=i%4 if status!='aborted' else 0
-        extra_drop=home['backed_kw']*.25*group/.85/home['cap_kwh']
+        extra_drop=home['backed_kw']*.25*group/DISCHARGE_EFFICIENCY/home['cap_kwh']
         if home['soc_est']-.07-extra_drop<=.30: group=0
         schedule[group].append(d)
-    total=sum(d['backed_kw'] for d in active)
-    # Abort restores supply immediately; only the modelled recharge is staggered.
-    curve=reconnection_curve([d['backed_kw'] for d in active]) if status=='aborted' else {
-        'label':'[SIM]', 'unstaggered_rebound_peak_kw':total,
-        'staggered_rebound_peak_kw':max(sum(d['backed_kw'] for d in group) for group in schedule),
-        'curve':[{'minute':i*15,'unstaggered_rebound_kw':total if i==0 else 0.0,
-                  'staggered_rebound_kw':sum(d['backed_kw'] for d in group)} for i,group in enumerate(schedule)]}
-    for i,point in enumerate(curve['curve']):
+    for i in range(4):
         for d in schedule[i]:
             fresh=dict(con.execute('SELECT * FROM dispatch WHERE id=?',(d['id'],)).fetchone())
             c_reason='EMERGENCY_ABORT' if status=='aborted' else 'EVENT_COMPLETE'
             release(con,e,fresh,c_reason)
-        snapshot(con,e,point['staggered_rebound_kw'])
-        audit(con,e,'reconnection_wave',{'wave':i+1,**point})
+        snapshot(con,e)
+        audit(con,e,'reconnection_wave',{'wave':i+1, 'minute':i*15})
         if status=='aborted': break
         if i<3:
             for d in confirmed(con,e):
                 h=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
-                energy=h['backed_kw']*.25; drop=energy/.85/h['cap_kwh']
+                energy=h['backed_kw']*.25; drop=energy/DISCHARGE_EFFICIENCY/h['cap_kwh']
                 con.execute('UPDATE home SET soc_est=soc_est-?,soc_true=soc_true-? WHERE id=?',(drop,drop,h['id']))
                 con.execute('UPDATE dispatch SET kwh=kwh+?,minutes=minutes+15 WHERE id=?',(energy,d['id']))
             e['clock']+=900
             con.execute('UPDATE event SET clock=? WHERE id=?',(e['clock'],e['id']))
             con.execute('UPDATE home SET last_telemetry_ts=? WHERE feeder_id=? AND online=1 AND last_telemetry_ts>=?',(e['clock'],e['feeder_id'],e['clock']-1020))
+    feeder = con.execute('SELECT base_kw FROM feeder WHERE id=?', (e['feeder_id'],)).fetchone()
+    limit = max(0.0, feeder['base_kw'] - e['forecast_deficit_kw'])
+    # Synthetic recovery demand starts at the limit and falls to 90% over an hour.
+    baseline = [limit * (1 - 0.025 * min(slot, 4)) for slot in range(16)]
+    homes = con.execute("""SELECT d.kwh,h.backed_kw FROM dispatch d JOIN home h
+                          ON d.home_id=h.id WHERE d.event_id=? AND d.kwh>0 ORDER BY h.id""",
+                        (e['id'],)).fetchall()
+    curve = compare_charging(homes, baseline, limit)
     con.execute('UPDATE event SET rebound_json=?,end=? WHERE id=?',(json.dumps(curve),iso(e['clock']),e['id'])); e['rebound_json']=json.dumps(curve)
     transition(con,e,status)
     return state(con,e)
