@@ -184,11 +184,11 @@ export default function App() {
         {view === 'Audit & Limits' && <>
           <section className="panel block" data-tour="proof"><h2>Can we reproduce this event?</h2>
             <p>Run the same operator actions on a fresh copy of the starting feeder. Your live event and household credits stay as they are.</p>
-            <button data-tour="replay" disabled={busy || !['closed','aborted'].includes(state?.status)} onClick={() => act(async () => {
+            <div className="inline-actions"><button data-tour="replay" disabled={busy || !['closed','aborted'].includes(state?.status)} onClick={() => act(async () => {
               const result = await api(`/events/${eventId}/verify-replay`, {});
               setProof({ eventId, ...result });
             }, 'Replay check finished.').then(ok => { if (ok) advance('[data-tour="replay"]'); })}>Verify replay</button>
-            <button disabled={busy || !['closed','aborted'].includes(state?.status)} onClick={() => act(async () => download(await api(`/events/${eventId}/replay-package`), `${eventId}-replay.json`), 'Replay file downloaded.')}>Download replay file</button>
+            <button disabled={busy || !['closed','aborted'].includes(state?.status)} onClick={() => act(async () => download(await api(`/events/${eventId}/replay-package`), `${eventId}-replay.json`), 'Replay file downloaded.')}>Download replay file</button></div>
             {proof?.eventId && proof.eventId === eventId ? <><h3 role="status">{proof.matched ? 'Same actions, same results' : 'The results differ'}</h3>
             {proof.first_difference && <p>{proof.first_difference}</p>}
             <table><thead><tr><th>Event result</th><th>Original</th><th>Replay</th></tr></thead><tbody>

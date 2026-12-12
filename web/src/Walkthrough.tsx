@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import './Walkthrough.css';
 
 export const stops = [
@@ -32,11 +33,31 @@ export function Walkthrough({ index, hint, action, busy, move, exit }: Props) {
   const [view, selector, title, description] = stops[index];
   const card = useRef<HTMLElement>(null);
   const [position, setPosition] = useState({ left: 12, top: 12 });
+  const [inlineHost, setInlineHost] = useState<HTMLElement | null>(null);
+  const inline = selector === '[data-tour="recovery"]' || selector === '.phone';
+  useLayoutEffect(() => {
+    if (!inline) {
+      setInlineHost(null);
+      return;
+    }
+    const target = document.querySelector<HTMLElement>(selector);
+    if (!target) return;
+    const host = document.createElement('div');
+    host.className = 'tour-inline-host';
+    target.prepend(host);
+    setInlineHost(host);
+    return () => { host.remove(); };
+  }, [inline, selector]);
   useLayoutEffect(() => {
     const target = document.querySelector<HTMLElement>(selector);
     const panel = card.current;
     if (!panel) return;
     target?.classList.add('tour-target');
+    if (inline) {
+      panel.scrollIntoView({ block: 'start', inline: 'nearest' });
+      panel.focus({ preventScroll: true });
+      return () => { target?.classList.remove('tour-target'); };
+    }
     target?.scrollIntoView({ block: 'center', inline: 'nearest' });
     const place = () => {
       const rect = target?.getBoundingClientRect();
@@ -67,17 +88,18 @@ export function Walkthrough({ index, hint, action, busy, move, exit }: Props) {
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
     };
-  }, [index, selector, action]);
+  }, [index, selector, action, inline, inlineHost]);
   useLayoutEffect(() => {
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') exit(); };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
   }, [exit]);
-  return <aside className="tour-card" ref={card} tabIndex={-1} role="region" aria-label="Site walkthrough" style={position}>
+  const content = <aside className={`tour-card${inline ? ' tour-card-inline' : ''}`} ref={card} tabIndex={-1} role="region" aria-label="Site walkthrough" style={inline ? undefined : position}>
     <small>{view} · {index + 1} of {stops.length}</small>
     <button className="tour-exit" onClick={exit} aria-label="Exit walkthrough">×</button>
     <h2>{title}</h2><p>{description}</p>{hint && <p role="status">{hint}</p>}
     <div><button disabled={!index || busy} onClick={() => move(-1)}>Back</button>
       <button disabled={busy} onClick={() => move(1)}>{index === stops.length - 1 ? 'Finish walkthrough' : action && !hint ? 'Skip step' : 'Next'}</button></div>
   </aside>;
+  return inline ? (inlineHost ? createPortal(content, inlineHost) : null) : content;
 }

@@ -5,6 +5,8 @@
 .tour-card div { display: flex; justify-content: space-between; }
 .tour-card button { padding: 5px 12px; }
 .tour-card .tour-exit { position: absolute; right: 8px; top: 6px; background: transparent; border: 0; color: white; font-size: 21px; }
+.tour-inline-host { margin-bottom: 20px; }
+.tour-card.tour-card-inline { position: relative; width: min(100%, 560px); max-height: none; scroll-margin-top: 20px; }
 .sidebar-walkthrough { margin-top: 22px; background: transparent; color: #e4f4ec; border: 1px solid #668d7c; text-align: left; }
 .sidebar-walkthrough:hover:not(:disabled) { background: #15513e; }
 .welcome-dialog { width: min(490px, calc(100vw - 32px)); padding: 30px; border: 1px solid #d3e1d9; border-radius: 16px; color: #123e35; box-shadow: 0 16px 60px #052f2a40; }
