@@ -63,6 +63,7 @@ def feeders():
             f=dict(r); hs=c.households(con,f['id'])
             e=con.execute('SELECT * FROM event WHERE feeder_id=? ORDER BY id DESC LIMIT 1',(f['id'],)).fetchone()
             clock=e['clock'] if e else SIM_EPOCH
+            f['simulated_time']=c.iso(clock)
             _,eligible,_,_=select_live(hs,f['deficit_kw']*1.1,clock)
             f.update(enrolled_count=sum(h['enrolled'] for h in hs),home_count=len(hs),eligible_count=len(eligible),available_kw=sum(h['backed_kw'] for h in eligible),event_id=f"E-{e['id']:03d}" if e else None,event_status=e['status'] if e else None)
             # Forecast samples use seeded twin loads and the persisted feeder scale.

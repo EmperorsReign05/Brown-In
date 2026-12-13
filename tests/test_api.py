@@ -2,6 +2,18 @@ import ledger
 import pytest
 
 
+def test_feeder_reports_simulated_clock_after_recovery(client, proposed):
+    path = f'/events/{proposed}'
+    client.post(path + '/approve').raise_for_status()
+    client.post(path + '/step').raise_for_status()
+    client.post(path + '/close').raise_for_status()
+    before = next(f for f in client.get('/feeders').json()['feeders'] if f['id'] == 'F-12')
+    client.post(path + '/recover', json={'policy':'feeder_aware','start_slot':0,'slots':1}).raise_for_status()
+    after = next(f for f in client.get('/feeders').json()['feeders'] if f['id'] == 'F-12')
+    from datetime import datetime
+    assert (datetime.fromisoformat(after['simulated_time']) - datetime.fromisoformat(before['simulated_time'])).total_seconds() == 900
+
+
 def test_delivery_counts_completed_intervals_before_recruitment(client, proposed):
     path = f'/events/{proposed}'
     approved = client.post(path + '/approve').json()

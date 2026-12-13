@@ -7,6 +7,7 @@ const API = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL ||
 type Data = Record<string, any>;
 type View = 'Operations' | 'Households' | 'Field Work' | 'Audit & Limits';
 const views: View[] = ['Operations', 'Households', 'Field Work', 'Audit & Limits'];
+const viewIcons: Record<View, string> = { Operations: '◫', Households: '⌂', 'Field Work': '⚒', 'Audit & Limits': '≡' };
 const reasons: Record<string, [string, string]> = {
   MEDICAL_PROTECTED: ['Medical protection is permanent. Your home cannot be dispatched.', 'चिकित्सा सुरक्षा स्थायी है। आपके घर को शामिल नहीं किया जा सकता।'],
   HOUSEHOLD_SKIPPED: ['You chose to skip. Your relay stays closed on grid supply.', 'आपने आज भाग नहीं लेने का निर्णय लिया है। आपका घर ग्रिड पर रहेगा।'],
@@ -37,6 +38,16 @@ async function api(path: string, body?: Data, token?: string) {
 export default function App() {
   const [view, setView] = useState<View>('Operations');
   const [tour, setTour] = useState<number | null>(null);
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem('brownin-nav-collapsed') === 'yes'; }
+    catch { return false; }
+  });
+  const [menuOpen, setMenuOpen] = useState(false);
+  function toggleSidebar() {
+    const next = !collapsed;
+    setCollapsed(next);
+    try { localStorage.setItem('brownin-nav-collapsed', next ? 'yes' : 'no'); } catch { /* Storage is optional. */ }
+  }
   const [welcome, setWelcome] = useState(() => {
     try { return sessionStorage.getItem('brownin-walkthrough-offered') !== 'yes'; }
     catch { return true; }
@@ -51,6 +62,10 @@ export default function App() {
   }
   function go(next: number) {
     if (!stops[next]) { setTour(null); return; }
+    if (stops[next][1].startsWith('[data-view=')) {
+      setMenuOpen(true);
+      setCollapsed(false);
+    }
     setView(stops[next][0]);
     setTour(next);
   }
@@ -60,6 +75,7 @@ export default function App() {
   const [selected, setSelected] = useState('F-12');
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
+  const [connected, setConnected] = useState<boolean | null>(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -83,11 +99,19 @@ export default function App() {
       const eventId = feeder?.event_id;
       const [state, proposal, safety] = eventId ? await Promise.all([api(`/events/${eventId}/state`), api(`/events/${eventId}/proposal`), api(`/events/${eventId}/safety-case`)]) : [null, null, null];
       if (version !== request.current || !mounted.current) return;
-      setData({ feeders: feeders.feeders, feeder, homes: homes.homes, receipts: receipts.receipts, credits, faults: faults.tickets, evidence, eventId, state, proposal, safety }); setError('');
-    } catch (e) { if (version === request.current && mounted.current) setError((e as Error).message); }
+      setData({ feeders: feeders.feeders, feeder, homes: homes.homes, receipts: receipts.receipts, credits, faults: faults.tickets, evidence, eventId, state, proposal, safety }); setConnected(true); setError('');
+    } catch (e) { if (version === request.current && mounted.current) { setConnected(false); setError((e as Error).message); } }
     finally { if (version === request.current && mounted.current) setLoading(false); }
   }
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; request.current++; }; }, []);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && tour === null) setMenuOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [menuOpen, tour]);
   useEffect(() => {
     setData(null); setLoading(true); setHomeId(''); setNotice(''); setVerification(null);
     void load(selected);
@@ -127,14 +151,16 @@ export default function App() {
   const points = state?.series?.length ? state.series : f?.forecast || [];
   const visibleHomes = data?.homes.filter((h: Data) => (!filter || h.exclusion_reason === filter) && h.id.toLowerCase().includes(search.toLowerCase())) || [];
   const peakRelief = Math.max(0, ...(state?.series || []).map((point: Data) => point.confirmed_relief_kw || 0));
-  return <div className="app-shell">
+  return <div className={`app-shell${collapsed ? ' nav-collapsed' : ''}`}>
     <a className="skip-link" href="#main">Skip to content</a>
-    <aside className="sidebar"><div className="brand"><span className="mark" aria-hidden="true"><i /><i /><i /><i /></span>BrownIn</div>
-      <nav aria-label="Main navigation">{views.map(v => <button key={v} data-view={v} aria-current={view === v ? 'page' : undefined} className={view === v ? 'active' : ''} onClick={() => { if (tour !== null && stops[tour][1] === `[data-view="${v}"]`) go(tour + 1); else { setView(v); setTour(null); } }}>{v}</button>)}</nav>
-      <button className="sidebar-walkthrough" disabled={!data || busy} onClick={() => go(0)}>↗ &nbsp; Site walkthrough</button>
+    <aside className={`sidebar${menuOpen ? ' menu-open' : ''}`}><div className="sidebar-heading"><div className="brand"><span className="mark" aria-hidden="true"><i /><i /><i /><i /></span><span className="brand-name">BrownIn</span></div>
+      <button className="nav-toggle" onClick={toggleSidebar} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'} aria-expanded={!collapsed} title={collapsed ? 'Expand navigation' : 'Collapse navigation'}>{collapsed ? '›' : '‹'}</button>
+      <button className="mobile-menu-toggle" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen} aria-controls="main-navigation">{menuOpen ? '×' : '☰'}</button></div>
+      <nav id="main-navigation" aria-label="Main navigation">{views.map(v => <button key={v} data-view={v} aria-label={v} title={v} aria-current={view === v ? 'page' : undefined} className={view === v ? 'active' : ''} onClick={() => { setMenuOpen(false); if (tour !== null && stops[tour][1] === `[data-view="${v}"]`) go(tour + 1); else { setView(v); setTour(null); } }}><span className="nav-icon" aria-hidden="true">{viewIcons[v]}</span><span className="nav-label">{v}</span></button>)}</nav>
+      <button className="sidebar-walkthrough" aria-label="Site walkthrough" title="Site walkthrough" disabled={!data || busy} onClick={() => { setMenuOpen(false); go(0); }}><span className="nav-icon" aria-hidden="true">↗</span><span className="nav-label">Site walkthrough</span></button>
       <p className="operator">[SIM] Synthetic feeder lab<br />Seeded, local control room</p>
     </aside>
-    <main className="workspace" id="main"><header className="page-header"><div><h1>{view}</h1><p>Feeder {selected} · [SIM] Synthetic data, emulated relays</p></div><div className="header-controls"><label>Feeder<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}>{data?.feeders?.length ? data.feeders.map((x: Data) => <option key={x.id}>{x.id}</option>) : <option>{selected}</option>}</select></label><span className="live">{loading ? 'Connecting…' : error ? 'Attention needed' : 'SQLite connected'}</span></div></header>
+    <main className="workspace" id="main"><header className="page-header"><div><h1>{view}</h1><p>Feeder {selected} · Synthetic data, emulated relays</p></div><div className="header-controls"><span className="simulation-badge">SIMULATION</span>{f?.simulated_time && <span className="sim-clock">Simulated time<br /><b>{new Date(f.simulated_time).toLocaleString('en-IN', {timeZone:'Asia/Kolkata', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hour12:false})} IST</b></span>}<label>Feeder<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}>{data?.feeders?.length ? data.feeders.map((x: Data) => <option key={x.id}>{x.id}</option>) : <option>{selected}</option>}</select></label><span className={`live${connected === false ? ' offline' : ''}`}>{loading || connected === null ? 'Connecting…' : connected ? 'API connected' : 'Connection issue'}</span></div></header>
       {error && <div className="message error" role="alert">{error} <button disabled={busy} onClick={() => void load()}>Retry connection</button></div>}
       {notice && <div className="message" role="status">{notice}</div>}
       {loading && <p role="status">Loading feeder, household and event records…</p>}
@@ -143,8 +169,8 @@ export default function App() {
         {view === 'Operations' && <>
           <section className="summary-cards"><Metric label="Reduction needed" value={`${number(state?.deficit_kw ?? f.deficit_kw)} kW`} detail="Forecast shortage on the shared line" /><Metric label="Safely available" value={`${number(f.available_kw)} kW`} detail="Estimated from eligible homes" /><Metric label="Confirmed now" value={`${number(state?.relief_kw ?? 0)} kW`} detail="Simulated homes currently on battery" /><Metric label="Peak confirmed" value={`${number(peakRelief)} kW`} detail="Highest recorded event snapshot, not a duration guarantee" /></section>
           <div className="ops-grid">
-            <section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} aria-pressed={x.id === selected} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW</small></span><span>{number(x.enrolled_count, 0)} enrolled</span></button>)}</section>
-            <section className="panel event-controls"><h2>{eventId || 'Plan an event'}</h2><p className="event-status">{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Refuse unsafe dispatch' : 'Dispatch recommended'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible homes</p><p>{number(proposal.expected_relief_kw)} kW expected · {number(proposal.deficit_kw)} kW deficit</p></>}
+            <section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} aria-pressed={x.id === selected} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW shortfall</small></span><span className="feeder-event">{x.event_status ? x.event_status.replaceAll('_', ' ') : 'No event'}</span></button>)}</section>
+            <section className="panel event-controls"><h2>{eventId ? `Event ${eventId}` : 'Plan an event'}</h2><p className="event-status">{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Refuse unsafe dispatch' : 'Dispatch recommended'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible homes</p><p>{number(proposal.deficit_kw)} kW requested · {number(state?.relief_kw ?? 0)} kW confirmed now · {number(proposal.expected_relief_kw)} kW proposed</p></>}
               <label>Scenario for next event <select disabled={busy || active} value={scenario} onChange={e => setScenario(e.target.value)}>
                 <option value="sunny">10:00 IST shortage, sunny recovery</option><option value="cloudy">10:00 IST shortage, cloudy recovery</option><option value="">Continue at feeder clock</option>
               </select></label>
