@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './Walkthrough.css';
 
@@ -34,7 +34,15 @@ export function Walkthrough({ index, hint, action, busy, move, exit }: Props) {
   const card = useRef<HTMLElement>(null);
   const [position, setPosition] = useState({ left: 12, top: 12 });
   const [inlineHost, setInlineHost] = useState<HTMLElement | null>(null);
-  const inline = selector === '[data-tour="recovery"]' || selector === '.phone';
+  const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 850px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 850px)');
+    const update = () => setNarrow(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  const inline = ['[data-tour="recovery"]', '[data-tour="alternatives"]', '[data-tour="commission"]'].includes(selector)
+    || (selector === '.phone' && narrow);
   useLayoutEffect(() => {
     if (!inline) {
       setInlineHost(null);
@@ -44,7 +52,8 @@ export function Walkthrough({ index, hint, action, busy, move, exit }: Props) {
     if (!target) return;
     const host = document.createElement('div');
     host.className = 'tour-inline-host';
-    target.prepend(host);
+    if (selector === '.phone') target.before(host);
+    else target.prepend(host);
     setInlineHost(host);
     return () => { host.remove(); };
   }, [inline, selector]);
@@ -65,7 +74,10 @@ export function Walkthrough({ index, hint, action, busy, move, exit }: Props) {
       const gap = 12;
       let left = rect?.left ?? gap;
       let top = (rect?.bottom ?? 0) + gap;
-      if (rect && rect.right + width + 2 * gap <= innerWidth) {
+      if (selector === '.phone' && rect && rect.left >= width + 2 * gap) {
+        left = rect.left - width - gap;
+        top = Math.max(gap, rect.top);
+      } else if (rect && rect.right + width + 2 * gap <= innerWidth) {
         left = rect.right + gap;
         top = rect.top;
       } else if (rect && top + height > innerHeight && rect.top > height + gap) {
