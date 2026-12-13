@@ -141,3 +141,41 @@ nav button,.sidebar-walkthrough{display:flex;align-items:center;gap:11px;white-s
   .header-controls{gap:10px}
 }
 @media(prefers-reduced-motion:reduce){.sidebar{transition:none}}
+
+/* Keep the same event cues in the feeder strip and dispatch panel. */
+.feeder-event,.event-controls .event-status{
+  display:inline-flex;align-items:center;gap:6px;color:#496258;
+}
+.feeder-event::before,.event-status::before{
+  content:"";width:7px;height:7px;flex:none;border-radius:50%;background:currentColor;
+}
+[data-status="proposed"]{--signal:#925409;--tint:#fff4dd}
+[data-status="approved"],[data-status="running"]{--signal:#126248;--tint:#def3e6}
+[data-status="aborted"]{--signal:#a33227;--tint:#fff0eb}
+.feeder-event,.event-controls .event-status{color:var(--signal,#496258)}
+.event-controls .event-status{background:var(--tint,#edf2ef)}
+.feeder-panel .feeder{flex-wrap:wrap}
+.message.confirmation{
+  display:flex;align-items:center;gap:10px;padding:5px 8px 5px 14px;
+  font-size:14px;animation:confirm-in .16s ease-out;
+}
+.confirmation>span{font-weight:700;color:var(--green)}
+.message.confirmation button{
+  margin:0 0 0 auto;background:transparent;border-color:transparent;
+  padding:0;width:36px;height:36px;flex:none;font-size:20px;
+}
+.message.confirmation button:hover{background:#fff9}
+@keyframes confirm-in{from{opacity:0;transform:translateY(-4px)}}
+@media(pointer:coarse){
+  button,.message.confirmation button,select,.checklist label{min-height:44px}
+  button,.message.confirmation button{min-width:44px}
+  .feeder-panel .feeder:hover:not(:disabled){transform:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  button:enabled:active,.feeder-panel .feeder:enabled:active{
+    transform:scale(.98);transition-duration:70ms;box-shadow:inset 0 2px 5px #073c3024;
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  button:enabled:active{transform:none}
+}

@@ -76,7 +76,16 @@ export default function App() {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   const [connected, setConnected] = useState<boolean | null>(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<{ view: View; text: string } | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    if (notice.view !== view) {
+      setNotice(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [notice, view]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('');
@@ -113,16 +122,16 @@ export default function App() {
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [menuOpen, tour]);
   useEffect(() => {
-    setData(null); setLoading(true); setHomeId(''); setNotice(''); setVerification(null);
+    setData(null); setLoading(true); setHomeId(''); setNotice(null); setVerification(null);
     void load(selected);
     const timer = window.setInterval(() => { if (!lock.current) void load(selected); }, 5000);
     return () => { window.clearInterval(timer); request.current++; };
   }, [selected]);
   async function act(work: () => Promise<any>, success: string) {
     if (lock.current) return;
-    lock.current = true; setBusy(true); setError(''); setNotice('');
+    lock.current = true; setBusy(true); setError(''); setNotice(null);
     const feederId = selected;
-    try { await work(); if (currentFeeder.current === feederId) { setNotice(success); await load(feederId); return true; } }
+    try { await work(); if (currentFeeder.current === feederId) { setNotice({ view, text: success }); await load(feederId); return true; } }
     catch (e) { if (currentFeeder.current === feederId) { setError((e as Error).message); await load(feederId); setError((e as Error).message); } }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   }
@@ -162,15 +171,18 @@ export default function App() {
     </aside>
     <main className="workspace" id="main"><header className="page-header"><div><h1>{view}</h1><p>Feeder {selected} · Synthetic data, emulated relays</p></div><div className="header-controls"><span className="simulation-badge">SIMULATION</span>{f?.simulated_time && <span className="sim-clock">Simulated time<br /><b>{new Date(f.simulated_time).toLocaleString('en-IN', {timeZone:'Asia/Kolkata', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hour12:false})} IST</b></span>}<label>Feeder<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}>{data?.feeders?.length ? data.feeders.map((x: Data) => <option key={x.id}>{x.id}</option>) : <option>{selected}</option>}</select></label><span className={`live${connected === false ? ' offline' : ''}`}>{loading || connected === null ? 'Connecting…' : connected ? 'API connected' : 'Connection issue'}</span></div></header>
       {error && <div className="message error" role="alert">{error} <button disabled={busy} onClick={() => void load()}>Retry connection</button></div>}
-      {notice && <div className="message" role="status">{notice}</div>}
+      {notice?.view === view && <div className="message confirmation" role="status">
+        <span aria-hidden="true">✓</span>{notice.text}
+        <button aria-label="Dismiss confirmation" onClick={() => setNotice(null)}>×</button>
+      </div>}
       {loading && <p role="status">Loading feeder, household and event records…</p>}
       {!loading && !data && <section className="panel block"><h2>Controller unavailable</h2><p>Start the API to load the feeder. Use Retry connection above.</p></section>}
       {data && <>
         {view === 'Operations' && <>
           <section className="summary-cards"><Metric label="Reduction needed" value={`${number(state?.deficit_kw ?? f.deficit_kw)} kW`} detail="Forecast shortage on the shared line" /><Metric label="Safely available" value={`${number(f.available_kw)} kW`} detail="Estimated from eligible homes" /><Metric label="Confirmed now" value={`${number(state?.relief_kw ?? 0)} kW`} detail="Simulated homes currently on battery" /><Metric label="Peak confirmed" value={`${number(peakRelief)} kW`} detail="Highest recorded event snapshot, not a duration guarantee" /></section>
           <div className="ops-grid">
-            <section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} aria-pressed={x.id === selected} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW shortfall</small></span><span className="feeder-event">{x.event_status ? x.event_status.replaceAll('_', ' ') : 'No event'}</span></button>)}</section>
-            <section className="panel event-controls"><h2>{eventId ? `Event ${eventId}` : 'Plan an event'}</h2><p className="event-status">{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Refuse unsafe dispatch' : 'Dispatch recommended'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible homes</p><p>{number(proposal.deficit_kw)} kW requested · {number(state?.relief_kw ?? 0)} kW confirmed now · {number(proposal.expected_relief_kw)} kW proposed</p></>}
+            <section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} aria-pressed={x.id === selected} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW shortfall</small></span><span className="feeder-event" data-status={x.event_status}>{x.event_status ? x.event_status.replaceAll('_', ' ') : 'No event'}</span></button>)}</section>
+            <section className="panel event-controls"><h2>{eventId ? `Event ${eventId}` : 'Plan an event'}</h2><p className="event-status" data-status={state?.status}>{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Refuse unsafe dispatch' : 'Dispatch recommended'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible homes</p><p>{number(proposal.deficit_kw)} kW requested · {number(state?.relief_kw ?? 0)} kW confirmed now · {number(proposal.expected_relief_kw)} kW proposed</p></>}
               <label>Scenario for next event <select disabled={busy || active} value={scenario} onChange={e => setScenario(e.target.value)}>
                 <option value="sunny">10:00 IST shortage, sunny recovery</option><option value="cloudy">10:00 IST shortage, cloudy recovery</option><option value="">Continue at feeder clock</option>
               </select></label>
