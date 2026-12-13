@@ -96,6 +96,7 @@ tbody tr:hover{background:#f2f8f3}
 
 /* Compact console navigation and feeder overview */
 .sidebar{transition:width .2s ease;overflow:visible}
+@media(min-width:851px){.sidebar{width:240px}}
 .sidebar-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .sidebar-heading .brand{padding:0;min-width:0}
 .nav-toggle,.mobile-menu-toggle{display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;background:transparent;color:#d5eadc;border-color:#668d7c;font-size:22px;line-height:1}

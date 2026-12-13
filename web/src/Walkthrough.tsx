@@ -41,8 +41,8 @@ export function Walkthrough({ index, hint, action, busy, move, exit }: Props) {
     query.addEventListener('change', update);
     return () => query.removeEventListener('change', update);
   }, []);
-  const inline = ['[data-tour="recovery"]', '[data-tour="alternatives"]', '[data-tour="commission"]'].includes(selector)
-    || (selector === '.phone' && narrow);
+  const inline = (['[data-tour="recovery"]', '[data-tour="alternatives"]', '[data-tour="commission"]'].includes(selector)
+    || (selector === '.phone' && narrow)) && !!document.querySelector(selector);
   useLayoutEffect(() => {
     if (!inline) {
       setInlineHost(null);
@@ -109,7 +109,7 @@ export function Walkthrough({ index, hint, action, busy, move, exit }: Props) {
   const content = <aside className={`tour-card${inline ? ' tour-card-inline' : ''}`} ref={card} tabIndex={-1} role="region" aria-label="Site walkthrough" style={inline ? undefined : position}>
     <small>{view} · {index + 1} of {stops.length}</small>
     <button className="tour-exit" onClick={exit} aria-label="Exit walkthrough">×</button>
-    <h2>{title}</h2><p>{description}</p>{hint && <p role="status">{hint}</p>}
+    <h2>{title}</h2><p>{description}</p>{!document.querySelector(selector) && <p role="status">This section is not available yet. Complete the earlier event steps to see it, or continue the walkthrough.</p>}{hint && <p role="status">{hint}</p>}
     <div><button disabled={!index || busy} onClick={() => move(-1)}>Back</button>
       <button disabled={busy} onClick={() => move(1)}>{index === stops.length - 1 ? 'Finish walkthrough' : action && !hint ? 'Skip step' : 'Next'}</button></div>
   </aside>;
