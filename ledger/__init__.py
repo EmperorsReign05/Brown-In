@@ -81,8 +81,8 @@ def seed_feeders(con):
             hid = j*500+i+1
             soc = float(ev['soc0'][i])
             est = float(np.clip(soc+ev['soc_err'][i],0,1))
-            con.execute('''INSERT INTO home(id,feeder_id,enrolled,medical,language,battery_nameplate_kwh,backed_share,soc_est,soc_true,turns,skipped,backed_kw,last_telemetry_ts,cap_kwh,base_kw,reach)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', (hid,fid,int(h['enr'][i]),int(h['med'][i]),'en',float(h['cap'][i]),float(h['phi'][i]),est,soc,int(rng.integers(0,5)),int(ev['skip'][i]),float(h['base'][i]*h['phi'][i]),SIM_EPOCH,float(h['cap'][i]),float(h['base'][i]),1.0 if ev['reach_u'][i]<p.reach else 0.0))
+            con.execute('''INSERT INTO home(id,feeder_id,enrolled,medical,language,battery_type,battery_age_months,battery_nameplate_kwh,backed_share,soc_est,soc_true,turns,skipped,backed_kw,last_telemetry_ts,cap_kwh,base_kw,reach)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', (hid,fid,int(h['enr'][i]),int(h['med'][i]),'en',('lead_acid','lithium_ion',None)[i%3],(12+(i%6)*12) if i%3!=2 else None,float(h['cap'][i]),float(h['phi'][i]),est,soc,int(rng.integers(0,5)),int(ev['skip'][i]),float(h['base'][i]*h['phi'][i]),SIM_EPOCH,float(h['cap'][i]),float(h['base'][i]),1.0 if ev['reach_u'][i]<p.reach else 0.0))
             con.execute("INSERT INTO device(id,home_id,relay_state) VALUES(?,?,'closed')",(hid,hid))
 
 

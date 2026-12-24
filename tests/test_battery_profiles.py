@@ -32,3 +32,28 @@ def test_battery_comparison_does_not_modify_households_or_events(client):
     client.post('/battery/compare',json={'profile':'lead_acid'}).raise_for_status()
     client.post('/battery/compare',json={'profile':'unknown'}).raise_for_status()
     assert client.get('/homes?feeder_id=F-12').json()==before
+
+def test_synthetic_battery_metadata_is_distinct_and_seed_is_idempotent(client):
+    import ledger
+    with ledger.connect() as con:
+        before=[dict(row) for row in con.execute(
+            "SELECT id,battery_type,battery_age_months FROM home WHERE feeder_id='F-12' ORDER BY id LIMIT 3")]
+    assert [h['battery_type'] for h in before]==['lead_acid','lithium_ion',None]
+    assert before[0]['battery_age_months'] is not None and before[2]['battery_age_months'] is None
+    ledger.init_db()
+    with ledger.connect() as con:
+        after=[dict(row) for row in con.execute(
+            "SELECT id,battery_type,battery_age_months FROM home WHERE feeder_id='F-12' ORDER BY id LIMIT 3")]
+    assert after==before
+    homes=client.get('/homes?feeder_id=F-12').json()['homes']
+    assert homes[0]['battery_type']=='lead_acid' and homes[2]['battery_type'] is None
+
+
+def test_existing_unknown_metadata_is_not_filled_on_reinitialization(client):
+    import ledger
+    with ledger.connect() as con:
+        con.execute("UPDATE home SET battery_type=NULL,battery_age_months=NULL WHERE id=1")
+    ledger.init_db()
+    with ledger.connect() as con:
+        row=con.execute('SELECT battery_type,battery_age_months FROM home WHERE id=1').fetchone()
+    assert row['battery_type'] is None and row['battery_age_months'] is None

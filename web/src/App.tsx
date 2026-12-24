@@ -233,7 +233,7 @@ export default function App() {
           {proposal && <section className="panel block"><h2>Envelope exclusions</h2><dl className="exclusions">{Object.entries(proposal.exclusions).map(([code, count]) => <div key={code}><dt>{code.replaceAll('_', ' ')}</dt><dd>{number(count as number, 0)}</dd></div>)}</dl></section>}
         </>}
         {view === 'Households' && <><div className="toolbar"><label>Find household<input value={search} placeholder="Pseudonymous home ID" onChange={e => setSearch(e.target.value)} /></label><label>Filter<select value={filter} onChange={e => setFilter(e.target.value)}>{filters.map(([name, value]) => <option value={value} key={name}>{name}</option>)}</select></label><span>{number(visibleHomes.length, 0)} homes</span></div><div className="household-layout"><section className="panel home-list"><table><thead><tr><th>Home</th><th>Battery</th><th>Turns</th><th>Envelope reason</th></tr></thead><tbody>{visibleHomes.map((h: Data) => <tr key={h.id} className={h.id === homeId ? 'chosen' : ''}><td><button aria-pressed={h.id === homeId} onClick={() => { setHomeId(h.id); advance('.home-list tbody button'); }}>{h.id}</button></td><td>{number(h.soc_est * 100)}%</td><td>{h.turns}</td><td>{h.exclusion_reason.replaceAll('_', ' ')}</td></tr>)}</tbody></table>{!visibleHomes.length && <p className="empty">No homes match these filters.</p>}</section>
-          <aside className="phone" aria-label="Household mobile preview" lang={hindi ? 'hi' : 'en'}>{home ? <><div className="phone-top"><b>BrownIn · {home.id}</b><button aria-pressed={hindi} onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिन्दी'}</button></div><p>[SIM] {hindi ? 'आपकी बैटरी' : 'Your battery'}</p><h2>{number(home.soc_est * 100)}%</h2><progress max={1} value={Math.max(0, home.soc_est)} aria-label={hindi ? 'बैटरी चार्ज' : 'Battery state of charge'} /><dl><div><dt>{hindi ? 'इस महीने की बारी' : 'Turns this month'}</dt><dd>{home.turns}</dd></div><div><dt>{hindi ? 'अर्जित क्रेडिट' : 'Earned credit'}</dt><dd>₹{number(home.credit, 2)}</dd></div></dl><section className="explanation"><h3>{hindi ? 'मुझे क्यों चुना या बाहर रखा गया?' : 'Why was I included / excluded?'}</h3><p>{(reasons[home.exclusion_reason] || reasons.ELIGIBLE)[hindi ? 1 : 0]}</p><code>{home.exclusion_reason}</code></section><section className="sms"><h3>SMS / WhatsApp {hindi ? 'पूर्वावलोकन' : 'preview'}</h3><p>{hindi ? `${home.id}: बैटरी ${number(home.soc_est * 100)}%। ${home.dispatched ? 'आपकी भागीदारी सक्रिय है। आप अभी छोड़ सकते हैं।' : 'आपकी ग्रिड आपूर्ति जुड़ी है।'}` : `${home.id}: Battery ${number(home.soc_est * 100)}%. ${home.dispatched ? 'Your participation is active. You can skip now.' : 'Your grid supply is connected.'}`}</p><small>{hindi ? 'केवल पूर्वावलोकन; संदेश नहीं भेजा गया।' : 'Preview only; no message sent.'}</small></section><button className="primary" disabled={busy || !!home.skipped} onClick={() => act(() => command(`/homes/${home.id}/skip`), 'Household skip recorded; any active relay released immediately. [SIM]')}>{home.skipped ? (hindi ? 'आज छोड़ दिया' : 'Skipped tonight') : (hindi ? 'आज भाग नहीं लेना' : 'Skip Tonight')}</button></> : <div className="empty"><h2>Household preview</h2><p>Select a home to inspect its live reserve, credit and participation choice.</p></div>}</aside></div><BatteryProfileLab /></>}
+          <aside className="phone" aria-label="Household mobile preview" lang={hindi ? 'hi' : 'en'}>{home ? <><div className="phone-top"><b>BrownIn · {home.id}</b><button aria-pressed={hindi} onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिन्दी'}</button></div><p>[SIM] {hindi ? 'आपकी बैटरी' : 'Your battery'}</p><h2>{number(home.soc_est * 100)}%</h2><progress max={1} value={Math.max(0, home.soc_est)} aria-label={hindi ? 'बैटरी चार्ज' : 'Battery state of charge'} /><dl><div><dt>{hindi ? 'इस महीने की बारी' : 'Turns this month'}</dt><dd>{home.turns}</dd></div><div><dt>{hindi ? 'अर्जित क्रेडिट' : 'Earned credit'}</dt><dd>₹{number(home.credit, 2)}</dd></div></dl><section className="explanation"><h3>{hindi ? 'मुझे क्यों चुना या बाहर रखा गया?' : 'Why was I included / excluded?'}</h3><p>{(reasons[home.exclusion_reason] || reasons.ELIGIBLE)[hindi ? 1 : 0]}</p><code>{home.exclusion_reason}</code></section><section className="sms"><h3>SMS / WhatsApp {hindi ? 'पूर्वावलोकन' : 'preview'}</h3><p>{hindi ? `${home.id}: बैटरी ${number(home.soc_est * 100)}%। ${home.dispatched ? 'आपकी भागीदारी सक्रिय है। आप अभी छोड़ सकते हैं।' : 'आपकी ग्रिड आपूर्ति जुड़ी है।'}` : `${home.id}: Battery ${number(home.soc_est * 100)}%. ${home.dispatched ? 'Your participation is active. You can skip now.' : 'Your grid supply is connected.'}`}</p><small>{hindi ? 'केवल पूर्वावलोकन; संदेश नहीं भेजा गया।' : 'Preview only; no message sent.'}</small></section><button className="primary" disabled={busy || !!home.skipped} onClick={() => act(() => command(`/homes/${home.id}/skip`), 'Household skip recorded; any active relay released immediately. [SIM]')}>{home.skipped ? (hindi ? 'आज छोड़ दिया' : 'Skipped tonight') : (hindi ? 'आज भाग नहीं लेना' : 'Skip Tonight')}</button></> : <div className="empty"><h2>Household preview</h2><p>Select a home to inspect its live reserve, credit and participation choice.</p></div>}</aside></div><BatteryProfileLab home={home} /></>}
         {view === 'Field Work' && <><section data-tour="commission" className="panel block"><h2>Commissioning checklist</h2><p>Checks persist to SQLite for the selected household. This is a simulated record, not physical test evidence.</p><label>Household<select value={homeId} onChange={e => setHomeId(e.target.value)}><option value="">Select a household</option>{data.homes.filter((h: Data) => h.enrolled).map((h: Data) => <option key={h.id}>{h.id}</option>)}</select></label>{home && <div className="checklist">{commissioning.map(([item, text]) => <label key={item}><input type="checkbox" disabled={busy} checked={!!home.commissioning[item]} onChange={e => act(() => api(`/homes/${home.id}/commissioning`, { item, checked: e.target.checked }), 'Commissioning check saved. [SIM]')} />{text}</label>)}</div>}</section><section data-tour="faults" className="panel block"><h2>Fault Queue</h2><p>Urgent repair tickets · synthetic gateway faults</p>{!data.faults.length ? <p className="empty">No gateway-loss tickets. Inject a fault in Operations to exercise the repair queue.</p> : <div className="table-wrap"><table><thead><tr><th>Home</th><th>Priority</th><th>Relay status</th><th>Repair target</th></tr></thead><tbody>{data.faults.map((t: Data) => <tr key={t.id}><td>{t.home_id}</td><td>{t.status}</td><td>{t.relay_state.toUpperCase()} (Fail-safe)</td><td>{t.repair_within_hours}h · {new Date(t.due_ts * 1000).toLocaleString()}</td></tr>)}</tbody></table></div>}</section></>}
         {view === 'Audit & Limits' && <>
           <section className="panel block" data-tour="proof"><h2>Can we reproduce this event?</h2>
@@ -401,8 +401,9 @@ function PhaseScenario({ feederId, eventState }: { feederId: string; eventState?
 }
 
 
-function BatteryProfileLab() {
+function BatteryProfileLab({ home }: { home?: Data }) {
   const [profile, setProfile] = useState('lead_acid');
+  const [source, setSource] = useState('example');
   const [health, setHealth] = useState('0.8');
   const [temperature, setTemperature] = useState('1');
   const [result, setResult] = useState<Data | null>(null);
@@ -410,18 +411,35 @@ function BatteryProfileLab() {
   useEffect(() => {
     let current = true;
     setResult(null); setFailed(false);
-    api('/battery/compare', {profile, usable_fraction:Number(health), temperature_factor:Number(temperature)})
+    if (source === 'household' && !home) {
+      return () => { current = false; };
+    }
+    const hasInputs = home && typeof home.battery_nameplate_kwh === 'number' &&
+      home.battery_nameplate_kwh > 0 && home.battery_nameplate_kwh <= 100 &&
+      typeof home.soc_est === 'number' && home.soc_est >= 0 && home.soc_est <= 1 &&
+      typeof home.backed_kw === 'number' && home.backed_kw > 0 && home.backed_kw <= 100;
+    const homeProfile = home?.battery_type === 'lead_acid' || home?.battery_type === 'lithium_ion'
+      ? home.battery_type : 'unknown';
+    const inputs = source === 'household'
+      ? {profile: hasInputs ? homeProfile : 'unknown',
+         ...(hasInputs ? {capacity_kwh:home.battery_nameplate_kwh, soc:home.soc_est, backed_kw:home.backed_kw} : {})}
+      : {profile};
+    api('/battery/compare', {...inputs, usable_fraction:Number(health), temperature_factor:Number(temperature)})
       .then(data => { if (current) setResult(data); })
       .catch(() => { if (current) setFailed(true); });
     return () => { current = false; };
-  }, [profile, health, temperature]);
+  }, [source, profile, health, temperature, home?.id, home?.battery_type,
+      home?.battery_nameplate_kwh, home?.soc_est, home?.backed_kw]);
   return <section className="panel block battery-lab" data-tour="battery-lab">
     <h2>Explore battery differences [SIM]</h2>
-    <p>Compare an example battery without changing any household or event. Profiles use illustrative assumptions, not verified equipment specifications.</p>
+    <p>Compare an example or a selected synthetic household without changing its data or any event. Profile values are illustrative assumptions, not verified equipment specifications.</p>
     <div className="battery-controls">
-      <label>Battery type<select value={profile} onChange={e => setProfile(e.target.value)}>
-        <option value="lead_acid">Lead-acid</option><option value="lithium_ion">Lithium-ion</option><option value="unknown">Unknown</option>
+      <label>Comparison source<select value={source} onChange={e => setSource(e.target.value)}>
+        <option value="example">Example battery</option><option value="household">Selected household</option>
       </select></label>
+      {source === 'example' && <label>Battery type<select value={profile} onChange={e => setProfile(e.target.value)}>
+        <option value="lead_acid">Lead-acid</option><option value="lithium_ion">Lithium-ion</option><option value="unknown">Unknown</option>
+      </select></label>}
       <label>Remaining usable capacity<select value={health} onChange={e => setHealth(e.target.value)}>
         <option value="1">100% of rated capacity</option><option value="0.8">80% of rated capacity</option><option value="0.6">60% of rated capacity</option>
       </select></label>
@@ -429,9 +447,10 @@ function BatteryProfileLab() {
         <option value="1">100% assumed available</option><option value="0.8">80% assumed available</option><option value="0.6">60% assumed available</option>
       </select></label>
     </div>
-    <p>Example inputs: 2 kWh rated capacity, 80% estimated charge, 7 percentage points of uncertainty, 30% reserve, and a 0.2 kW backed load for one hour. Capacity and temperature factors are user-chosen assumptions, not calculated from age or a temperature reading.</p>
-    {failed ? <p role="status">Battery comparison unavailable. Check the API connection.</p> : !result ? <p role="status">Calculating comparison…</p> : result.status === 'unknown' ?
-      <p role="status"><b>Cannot estimate.</b> The example is excluded because its battery profile is unknown.</p> :
+    {source === 'household' ? <p>{home ? <>Selected home {home.id}: {home.battery_type === 'lead_acid' ? 'lead-acid' : home.battery_type === 'lithium_ion' ? 'lithium-ion' : 'battery type unknown'}; {home.battery_age_months == null ? 'age unknown' : `synthetic age ${home.battery_age_months} months`}. Its synthetic rated capacity, estimated charge and backed load are used when available.</> : 'Select a home in the table above to compare its battery.'} The age shown does not calculate battery health.</p> : <p>Example inputs: 2 kWh rated capacity, 80% estimated charge and a 0.2 kW backed load.</p>}
+    <p>Both comparisons assume 7 percentage points of uncertainty, a 30% reserve and a one-hour request. Capacity and temperature factors are user-chosen assumptions, not calculated from age or a temperature reading.</p>
+    {source === 'household' && !home ? null : failed ? <p role="status">Battery comparison unavailable. Check the API connection.</p> : !result ? <p role="status">Calculating comparison…</p> : result.status === 'unknown' ?
+      <p role="status"><b>Cannot estimate.</b> Battery type or required input is unknown, so this comparison cannot estimate eligibility.</p> :
       <div className="battery-result" role="status"><p><b>{result.eligible ? 'Example passes' : 'Example does not pass'} the one-hour check.</b> {result.reason}</p>
       <dl className="exclusions">
         <div><dt>Assumed usable capacity</dt><dd>{number(result.effective_capacity_kwh,2)} kWh</dd></div>
