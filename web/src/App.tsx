@@ -638,6 +638,41 @@ function SolarScenarioLab({ eventId, phaseAware }: { eventId: string; phaseAware
         <td>{number(row.sunny_overlap_kwh,2)} kWh</td><td>{number(row.cloudy_overlap_kwh,2)} kWh</td><td>{number(row.forecast_low_overlap_kwh,2)} kWh</td>
         <td>{number(row.grid_kwh,2)} kWh</td><td>{row.overload_minutes} min</td><td>{number(row.remaining_kwh,2)} kWh</td>
       </tr>)}</tbody></table></div>}
+    <RooftopLab />
     <p>Overlap is the smaller of charging power and assumed surplus in each interval. It is an upper bound on timing overlap, not measured solar use, avoided curtailment, emissions or a guarantee. The surplus is not reserved for these homes. Values and charger phase connections are synthetic.</p>
   </details>;
+}
+
+
+function RooftopLab() {
+  const [debt, setDebt] = useState('1');
+  const [charger, setCharger] = useState('0.5');
+  const [solar, setSolar] = useState('0.5');
+  const [start, setStart] = useState('4');
+  const [result, setResult] = useState<Data | null>(null);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const valid = [debt, charger, solar].every(value => value.trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 100) && Number(debt) > 0 && Number(charger) > 0;
+  function change(action: () => void) { action(); setResult(null); setError(''); }
+  async function compare() {
+    setPending(true); setResult(null); setError('');
+    try {
+      setResult(await api('/battery/rooftop-comparison', {debt_kwh:Number(debt), charger_kw:Number(charger),
+        charge_efficiency:0.9, solar_surplus_kw:Array.from({length:16}, (_, i) => i >= Number(start) && i < Number(start)+8 ? Number(solar) : 0)}));
+    } catch (e) { setError((e as Error).message); } finally { setPending(false); }
+  }
+  return <section className="rooftop-lab"><h4>One-home rooftop charging example [SIM]</h4>
+    <p>Explore a separate four-hour example. Enter energy the battery needs and surplus rooftop power left after the home's other loads. Set surplus to zero for a home without rooftop solar.</p>
+    <div className="solar-controls">
+      <label>Battery energy to restore (kWh)<input type="number" min="0.01" max="100" step="0.1" value={debt} disabled={pending} onChange={e => change(() => setDebt(e.target.value))} /></label>
+      <label>Charger limit (kW)<input type="number" min="0.01" max="100" step="0.1" value={charger} disabled={pending} onChange={e => change(() => setCharger(e.target.value))} /></label>
+      <label>Rooftop surplus (kW)<input type="number" min="0" max="100" step="0.1" value={solar} disabled={pending} onChange={e => change(() => setSolar(e.target.value))} /></label>
+      <label>Two-hour surplus starts<select value={start} disabled={pending} onChange={e => change(() => setStart(e.target.value))}><option value="0">Immediately</option><option value="4">After 1 hour</option><option value="8">After 2 hours</option></select></label>
+    </div>
+    <button disabled={pending || !valid} onClick={compare}>Compare one-home charging</button>
+    {!valid && <p role="status">Use positive battery energy and charger values, and a non-negative surplus. Each must be at most 100.</p>}
+    {error && <p role="alert">{error}</p>}
+    {result && <div className="table-wrap"><table><thead><tr><th>Charging choice</th><th>Grid drawn</th><th>Rooftop used</th><th>Restored to battery</th><th>Still needed after 4 h</th></tr></thead><tbody>{result.policies.map((row: Data) => <tr key={row.policy}><th>{row.policy === 'grid_only' ? 'Grid only' : row.policy === 'solar_then_grid' ? 'Rooftop first, grid fills gap' : 'Rooftop only'}</th><td>{number(row.grid_kwh,2)} kWh</td><td>{number(row.rooftop_kwh,2)} kWh</td><td>{number(row.restored_kwh,2)} kWh</td><td>{number(row.remaining_kwh,2)} kWh</td></tr>)}</tbody></table></div>}
+    <p>Assumes a compatible charger, a fixed 90% charging efficiency, and no feeder or phase limit. Surplus is available only to this home; unused power is not tracked. This example is not linked to the saved household, event projection or applied recovery. It does not establish measured generation or solar use.</p>
+  </section>;
 }

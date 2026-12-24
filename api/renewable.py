@@ -36,3 +36,22 @@ def compare_surplus(projection, surplus_kw, cloudy_fraction, forecast_uncertaint
             'slot_minutes':15, 'surplus_kw':surplus_kw,
             'cloudy_fraction':cloudy_fraction, 'forecast_uncertainty':forecast_uncertainty,
             'policies':rows}
+
+
+def compare_rooftop(debt_kwh, charger_kw, solar_surplus_kw, charge_efficiency):
+    """One-home, four-hour what-if; solar is surplus after other home loads."""
+    rows=[]
+    for policy in ('grid_only', 'solar_then_grid', 'solar_only'):
+        remaining=debt_kwh
+        grid=solar=0.0
+        for surplus in solar_surplus_kw:
+            input_limit=min(charger_kw*.25, remaining/charge_efficiency)
+            local=0.0 if policy == 'grid_only' else min(input_limit, surplus*.25)
+            imported=0.0 if policy == 'solar_only' else input_limit-local
+            solar+=local
+            grid+=imported
+            remaining=max(0.0, remaining-(local+imported)*charge_efficiency)
+        rows.append({'policy':policy, 'grid_kwh':grid, 'rooftop_kwh':solar,
+                     'restored_kwh':debt_kwh-remaining, 'remaining_kwh':remaining})
+    return {'label':'[SIM]', 'slot_minutes':15, 'charge_efficiency':charge_efficiency,
+            'debt_kwh':debt_kwh, 'policies':rows}

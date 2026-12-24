@@ -75,3 +75,31 @@ def test_solar_comparison_accepts_phase_projection(client):
     result=client.post(path+'/renewable-comparison',json={'surplus_kw':[5]*16}).json()
     assert result['kind']=='phase'
     assert all(row['phase_peaks_kw'] is not None for row in result['policies'])
+
+
+def test_rooftop_charging_conserves_energy_and_honours_limits(client):
+    payload={'debt_kwh':1,'charger_kw':.5,'charge_efficiency':.9,
+             'solar_surplus_kw':[0]*4+[.5]*8+[0]*4}
+    result=client.post('/battery/rooftop-comparison',json=payload)
+    assert result.status_code==200
+    rows={row['policy']:row for row in result.json()['policies']}
+    for row in rows.values():
+        assert row['restored_kwh'] + row['remaining_kwh'] == pytest.approx(1)
+        assert row['restored_kwh'] == pytest.approx((row['grid_kwh'] + row['rooftop_kwh'])*.9)
+        assert row['restored_kwh'] <= 1
+        assert row['grid_kwh'] + row['rooftop_kwh'] <= .5*4
+    assert rows['grid_only']['rooftop_kwh']==0
+    assert rows['solar_only']['grid_kwh']==0
+    assert rows['solar_only']['remaining_kwh'] > 0
+    assert rows['solar_then_grid']['grid_kwh'] < rows['grid_only']['grid_kwh']
+
+
+def test_rooftop_charging_without_solar_and_invalid_inputs(client):
+    payload={'debt_kwh':1,'charger_kw':.5,'solar_surplus_kw':[0]*16}
+    rows={r['policy']:r for r in client.post('/battery/rooftop-comparison',json=payload).json()['policies']}
+    assert rows['grid_only']['grid_kwh']==pytest.approx(rows['solar_then_grid']['grid_kwh'])
+    assert rows['solar_then_grid']['rooftop_kwh']==0
+    assert rows['solar_only']['remaining_kwh']==pytest.approx(1)
+    for overrides in ({'debt_kwh':0},{'charger_kw':0},{'solar_surplus_kw':[1]*15},
+                      {'solar_surplus_kw':[-1]*16},{'charge_efficiency':0}):
+        assert client.post('/battery/rooftop-comparison',json={**payload,**overrides}).status_code==422

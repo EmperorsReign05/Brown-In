@@ -273,6 +273,27 @@ def renewable_comparison(eid: str, payload: RenewableComparison):
             raise HTTPException(409,'This event has no four-hour charging projection')
         return compare_surplus(projection, **payload.model_dump())
 
+class RooftopComparison(BaseModel):
+    debt_kwh: float = Field(gt=0, le=100, allow_inf_nan=False)
+    charger_kw: float = Field(gt=0, le=100, allow_inf_nan=False)
+    charge_efficiency: float = Field(default=.9, ge=.01, le=1, allow_inf_nan=False)
+    solar_surplus_kw: list[float] = Field(min_length=16, max_length=16)
+
+    @field_validator('solar_surplus_kw')
+    @classmethod
+    def valid_rooftop_surplus(cls, values):
+        import math
+        if any(not math.isfinite(value) or not 0 <= value <= 100 for value in values):
+            raise ValueError('Each rooftop surplus must be finite and between 0 and 100 kW')
+        return values
+
+
+@app.post('/battery/rooftop-comparison')
+def rooftop_comparison(payload: RooftopComparison):
+    from api.renewable import compare_rooftop
+    return compare_rooftop(**payload.model_dump())
+
+
 class RecoveryRequest(BaseModel):
     policy: Literal['immediate','staggered','feeder_aware']
     start_slot: int = Field(ge=0,le=15)
