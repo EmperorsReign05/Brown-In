@@ -80,6 +80,9 @@ def snapshot(con,e,rebound_kw=0.0):
     feeder=con.execute('SELECT * FROM feeder WHERE id=?',(e['feeder_id'],)).fetchone()
     power=relief(con,e)
     point={'step_index':e['step_index'],'timestamp':iso(e['clock']),'deficit_kw':e['forecast_deficit_kw'],'confirmed_relief_kw':power,'active_homes':len(confirmed(con,e)),'wave':e['wave'],'rebound_kw':rebound_kw,'forecast_net_load_kw':feeder['base_kw'],'available_supply_kw':feeder['base_kw']-e['forecast_deficit_kw'],'post_brownin_net_load_kw':feeder['base_kw']-power+rebound_kw}
+    if e.get('network_snapshot_json'):
+        from api.network import event_phase_estimate
+        point['phase_estimate'] = event_phase_estimate(confirmed(con,e), json.loads(e['network_snapshot_json']))
     con.execute('INSERT INTO snapshot(event_id,payload) VALUES(?,?)',(e['id'],json.dumps(point)))
     return point
 
@@ -102,7 +105,11 @@ def state(con,e):
         delivery['interval_kw'] = intervals
     debt = con.execute('SELECT COALESCE(SUM(kwh), 0) FROM dispatch WHERE event_id=?',
                        (e['id'],)).fetchone()[0] / DISCHARGE_EFFICIENCY
-    return {'solar_scenario':e.get('solar_scenario'),'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
+    phase_estimate = None
+    if e.get('network_snapshot_json'):
+        from api.network import event_phase_estimate
+        phase_estimate = event_phase_estimate(confirmed(con,e), json.loads(e['network_snapshot_json']))
+    return {'phase_estimate':phase_estimate, 'solar_scenario':e.get('solar_scenario'),'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
 
 def release(con,e,d,reason,status='relay_confirmed_closed'):
     home=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())

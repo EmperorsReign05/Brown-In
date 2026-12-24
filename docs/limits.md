@@ -16,3 +16,5 @@
 - The illustrative transformer, phase limits and household mappings are persisted synthetic scenario inputs. Their simulated verification flags do not establish that real phase connections have been checked. Event selection, dispatch and replay remain feeder-level.
 
 - The phase trial plan is a read-only, per-phase what-if using current simulated eligibility and phase mappings. Each phase is planned independently and may reuse a multi-phase home. It is not an event proposal, command, measured delivery or proof that the household will respond.
+
+- New events freeze the synthetic transformer mapping at creation. Confirmed relay states are allocated to phases using these frozen shares, with unmapped confirmed homes reported separately. This is an estimate of backed load, not a phase measurement, a phase constraint or independent confirmation of delivered power. Older events have no phase estimate.

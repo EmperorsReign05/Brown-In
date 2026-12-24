@@ -48,3 +48,34 @@ def phase_plan(homes, eligible, mappings, phase, shortage):
             'planned_phase_kw':total, 'remaining_kw':max(0.0, shortage-total),
             'status':'no_shortage' if shortage == 0 else
                      'sufficient' if total >= shortage else 'insufficient'}
+
+
+def capture_event_network(con, feeder_id):
+    """Freeze only the synthetic assumptions needed for event phase estimates."""
+    import json
+    node = con.execute('SELECT id, label FROM network_transformer WHERE feeder_id=?', (feeder_id,)).fetchone()
+    if node is None:
+        return None
+    mappings = {}
+    for row in con.execute('SELECT home_id,verified,shares_json FROM network_mapping WHERE transformer_id=?', (node['id'],)):
+        try:
+            shares = json.loads(row['shares_json'])
+        except (ValueError, TypeError):
+            continue
+        if row['verified'] and isinstance(shares, dict) and valid_mapping(shares):
+            mappings[str(row['home_id'])] = shares
+    return {'transformer_id': node['id'], 'transformer_label': node['label'], 'mappings': mappings}
+
+
+def event_phase_estimate(dispatches, network):
+    """Allocate confirmed household backed load using frozen synthetic phase shares."""
+    result = {phase: 0.0 for phase in PHASES}
+    unknown = 0
+    for home in dispatches:
+        shares = network['mappings'].get(str(home['home_id']))
+        if not isinstance(shares, dict) or not valid_mapping(shares):
+            unknown += 1
+            continue
+        for phase, share in shares.items():
+            result[phase] += home['backed_kw'] * share
+    return {'estimated_kw': result, 'unmapped_confirmed_homes': unknown}

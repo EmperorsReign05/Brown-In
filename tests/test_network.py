@@ -57,3 +57,32 @@ def test_phase_plan_uses_current_eligibility(client):
     assert sum(p['eligible_mapped_homes'] for p in before['plans']) > 0
     assert all(p['eligible_mapped_kw'] == 0 for p in after['plans'])
     assert all(p['selected_homes'] == 0 for p in after['plans'])
+
+def test_event_phase_estimates_freeze_mappings_and_replay(client):
+    import json
+    import ledger
+
+    event_id = client.post('/events', json={'feeder_id':'F-12','forecast_deficit_kw':20}).json()['event_id']
+    with ledger.connect() as con:
+        snapshot = json.loads(con.execute('SELECT network_snapshot_json FROM event').fetchone()[0])
+        assert snapshot['mappings']
+        con.execute('DELETE FROM network_mapping WHERE transformer_id=?', (snapshot['transformer_id'],))
+    assert client.get(f'/events/{event_id}/proposal').status_code == 200
+    state = client.post(f'/events/{event_id}/approve').json()
+    phase = state['phase_estimate']
+    assert sum(phase['estimated_kw'].values()) > 0
+    assert phase['unmapped_confirmed_homes'] > 0
+    assert sum(phase['estimated_kw'].values()) <= state['relief_kw'] + 1e-9
+    client.post(f'/events/{event_id}/step').raise_for_status()
+    client.post(f'/events/{event_id}/close').raise_for_status()
+    bundle = client.get(f'/events/{event_id}/replay-package').json()
+    assert any('phase_estimate' in point for point in bundle['expected']['timeline'])
+    assert client.post(f'/events/{event_id}/verify-replay').json()['matched']
+
+def test_event_phase_estimate_missing_or_invalid_mapping():
+    from api.network import event_phase_estimate
+    result = event_phase_estimate(
+        [{'home_id': 1, 'backed_kw': 6}, {'home_id': 2, 'backed_kw': 8}],
+        {'mappings': {'1': {'A': .5, 'B': .5}, '2': {'A': .9, 'B': .9}}})
+    assert result['estimated_kw'] == {'A': 3, 'B': 3, 'C': 0}
+    assert result['unmapped_confirmed_homes'] == 1

@@ -92,6 +92,11 @@ def create_event(payload:EventCreate):
                         (start,c.iso(start),payload.solar_scenario,cur.lastrowid))
             con.execute("""UPDATE home SET last_telemetry_ts=? WHERE feeder_id=?
                         AND online=1 AND last_telemetry_ts>=?""",(start,payload.feeder_id,clock-120))
+        from api.network import capture_event_network
+        network = capture_event_network(con, payload.feeder_id)
+        if network:
+            con.execute('UPDATE event SET network_snapshot_json=? WHERE id=?',
+                        (json.dumps(network, sort_keys=True), cur.lastrowid))
         evidence_replay.capture(con, c.row_event(con, cur.lastrowid))
         return {'label':'[SIM]','event_id':f'E-{cur.lastrowid:03d}','status':'draft',**payload.model_dump(),'forecast_deficit_kw':deficit}
 
