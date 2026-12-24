@@ -58,6 +58,7 @@ class EquipmentScenario(BaseModel):
     inverter_status: Literal['compatible','incompatible'] | None = None
     rooftop_solar: bool | None = None
     reserve_fraction: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    recovery_deadline_minutes: Literal[15,30,60,120,180,240] | None = None
 
 
 def equipment_response(con, key):
@@ -65,8 +66,8 @@ def equipment_response(con, key):
     home=con.execute('SELECT * FROM home WHERE id=?',(key,)).fetchone()
     if home is None:
         raise HTTPException(404,'Unknown home')
-    row=con.execute('SELECT inverter_status,rooftop_solar,reserve_fraction FROM home_equipment WHERE home_id=?',(key,)).fetchone()
-    equipment=dict(row) if row else {'inverter_status':None,'rooftop_solar':None,'reserve_fraction':None}
+    row=con.execute('SELECT inverter_status,rooftop_solar,reserve_fraction,recovery_deadline_minutes FROM home_equipment WHERE home_id=?',(key,)).fetchone()
+    equipment=dict(row) if row else {'inverter_status':None,'rooftop_solar':None,'reserve_fraction':None,'recovery_deadline_minutes':None}
     return {'home_id':c.public_id(key), 'equipment':equipment, **equipment_readiness(dict(home),equipment)}
 
 
@@ -82,11 +83,11 @@ def save_equipment(hid: str, payload: EquipmentScenario):
         key=home_key(hid)
         if not con.execute('SELECT 1 FROM home WHERE id=?',(key,)).fetchone():
             raise HTTPException(404,'Unknown home')
-        con.execute('''INSERT INTO home_equipment(home_id,inverter_status,rooftop_solar,reserve_fraction)
-                    VALUES(?,?,?,?) ON CONFLICT(home_id) DO UPDATE SET
+        con.execute('''INSERT INTO home_equipment(home_id,inverter_status,rooftop_solar,reserve_fraction,recovery_deadline_minutes)
+                    VALUES(?,?,?,?,?) ON CONFLICT(home_id) DO UPDATE SET
                     inverter_status=excluded.inverter_status,rooftop_solar=excluded.rooftop_solar,
-                    reserve_fraction=excluded.reserve_fraction''',
-                    (key,payload.inverter_status,payload.rooftop_solar,payload.reserve_fraction))
+                    reserve_fraction=excluded.reserve_fraction,recovery_deadline_minutes=excluded.recovery_deadline_minutes''',
+                    (key,payload.inverter_status,payload.rooftop_solar,payload.reserve_fraction,payload.recovery_deadline_minutes))
         return equipment_response(con,key)
 
 class Fault(BaseModel):
@@ -180,6 +181,13 @@ def create_event(payload:EventCreate):
                         (start,c.iso(start),payload.solar_scenario,cur.lastrowid))
             con.execute("""UPDATE home SET last_telemetry_ts=? WHERE feeder_id=?
                         AND online=1 AND last_telemetry_ts>=?""",(start,payload.feeder_id,clock-120))
+        deadline_rows=con.execute('''SELECT h.id,eq.recovery_deadline_minutes FROM home h
+            LEFT JOIN home_equipment eq ON eq.home_id=h.id WHERE h.feeder_id=?''',
+            (payload.feeder_id,)).fetchall()
+        deadlines={str(row['id']):row['recovery_deadline_minutes'] for row in deadline_rows
+                   if row['recovery_deadline_minutes'] in (15,30,60,120,180,240)}
+        con.execute('UPDATE event SET deadline_snapshot_json=? WHERE id=?',
+                    (json.dumps(deadlines,sort_keys=True),cur.lastrowid))
         from api.network import capture_event_network
         network = capture_event_network(con, payload.feeder_id)
         if payload.target_phase and not network:

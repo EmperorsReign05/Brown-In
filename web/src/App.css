@@ -216,3 +216,6 @@ nav button,.sidebar-walkthrough{display:flex;align-items:center;gap:11px;white-s
 .solar-lab summary{color:#12573f}
 .solar-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:14px;margin:16px 0}
 .solar-lab .table-wrap{margin:16px 0}
+
+.deadline-comparison{margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}
+.deadline-comparison .table-wrap{margin:12px 0}

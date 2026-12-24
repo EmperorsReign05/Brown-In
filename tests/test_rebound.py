@@ -54,3 +54,24 @@ def test_individual_charging_efficiencies_and_power_caps():
     short=compare_charging(homes,[0]*4,10)['policies']['immediate']
     assert short['grid_kwh']==pytest.approx(.7)
     assert short['remaining_kwh']==pytest.approx(2-.4*.8-.3*.9)
+
+def test_deadline_projection_tracks_each_home_and_preserves_unknowns():
+    from rebound import compare_charging
+    homes=[{'id':1,'kwh':.85,'backed_kw':1},
+           {'id':2,'kwh':.85,'backed_kw':1},
+           {'id':3,'kwh':.85,'backed_kw':1}]
+    result=compare_charging(homes,[0]*16,10,{'1':60,'2':240})
+    deadlines=result['policies']['immediate']['deadlines']
+    assert (deadlines['known'],deadlines['unknown'],deadlines['met'],deadlines['missed'])==(2,1,1,1)
+    assert deadlines['homes'][0]['home']=='H-0001'
+    assert deadlines['homes'][0]['remaining_kwh']==pytest.approx(.1)
+    assert deadlines['homes'][1]['met'] is True
+
+
+def test_phase_deadline_projection_handles_existing_overload():
+    from rebound import compare_phase_charging
+    inputs={p:{'load_kw':12,'limit_kw':10} for p in ('A','B','C')}
+    homes=[{'home_id':1,'kwh':.85,'backed_kw':1,'shares':{'A':1}}]
+    result=compare_phase_charging(homes,inputs,{'1':15})
+    row=result['policies']['feeder_aware']['deadlines']['homes'][0]
+    assert row['met'] is False and row['remaining_kwh']==pytest.approx(1)

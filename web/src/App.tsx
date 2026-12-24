@@ -310,6 +310,7 @@ function Recovery({ model }: { model: Data }) {
     <p>Immediate starts all chargers together. Staggered starts four groups 15 minutes apart. Phase-aware charging shares available capacity on all three phases. The model assumes each charger's phase shares match the home's backed load.</p>
     <div className="table-wrap"><table><thead><tr><th>Policy</th><th>Peak A</th><th>Peak B</th><th>Peak C</th><th>Any phase above limit</th><th>Grid energy</th><th>Battery still owed</th></tr></thead>
       <tbody>{chargingPolicies.map(([key,label]) => { const row=model.policies[key]; return <tr key={key}><th>{key === 'feeder_aware' ? 'Phase-aware' : label}</th>{['A','B','C'].map(p => <td key={p}>{number(row.phase_peaks_kw[p])} kW</td>)}<td>{row.overload_minutes} min</td><td>{number(row.grid_kwh,2)} kWh</td><td>{number(row.remaining_kwh,2)} kWh</td></tr>})}</tbody></table></div>
+    <DeadlineComparison model={model} />
     <p>Four-hour projection in 15-minute steps. Limits are A {number(model.limits_kw.A)}, B {number(model.limits_kw.B)}, C {number(model.limits_kw.C)} kW. Assumed background load moves from the saved phase load to 90% of each limit over an hour. A phase may already exceed its limit before charging. This is a simulation, not electrical protection or measured charger behaviour.</p>
   </section>;
   return <section data-tour="recovery">
@@ -332,7 +333,30 @@ function Recovery({ model }: { model: Data }) {
       <tbody>{chargingPolicies.map(([key,label]) => { const row=model.policies[key]; return <tr key={key}><th>{label}</th>
         <td>{number(row.sunny_inside_kwh,2)} / {number(row.grid_kwh-row.sunny_inside_kwh,2)} kWh</td>
         <td>0 / {number(row.grid_kwh,2)} kWh</td><td>{number(row.remaining_kwh,2)} kWh</td></tr>; })}</tbody></table></div></>}
+    <DeadlineComparison model={model} />
     <p>Four-hour projection after all homes reconnect. Other demand falls from the feeder limit to 90% over one hour. Each charger is capped at its home's backed load{model.profile_model ? ' and its illustrative profile limit' : ''}. Projected charging does not advance the event clock or restore stored charge.</p>
+  </section>;
+}
+
+
+function DeadlineComparison({ model }: { model: Data }) {
+  const rows=chargingPolicies.map(([key,label]) => ({key,label, data:model.policies[key]?.deadlines}))
+    .filter(row => row.data);
+  if (!rows.length) return null;
+  return <section className="deadline-comparison">
+    <h4>Household recharge deadlines [SIM]</h4>
+    <p>For homes that used battery energy and have a saved deadline, compare whether the battery energy used in this event is replaced by their deadline. Deadlines start after all homes reconnect. A missed deadline means energy remained at that time, even if it was restored later.</p>
+    <div className="table-wrap"><table><thead><tr><th>Policy</th><th>Met / set</th><th>Missed</th><th>No deadline</th></tr></thead><tbody>
+      {rows.map(row => <tr key={row.key}><th>{model.kind === 'phase' && row.key === 'feeder_aware' ? 'Phase-aware' : row.label}</th><td>{row.data.met} / {row.data.known}</td><td>{row.data.missed}</td><td>{row.data.unknown}</td></tr>)}
+    </tbody></table></div>
+    <details><summary>See homes and deadlines</summary>
+      {rows.map(row => <div key={row.key}><h4>{model.kind === 'phase' && row.key === 'feeder_aware' ? 'Phase-aware' : row.label}</h4>
+        {row.data.homes.length ? <div className="table-wrap"><table><thead><tr><th>Home</th><th>Deadline</th><th>Result</th><th>Energy still owed at deadline</th></tr></thead><tbody>
+          {row.data.homes.map((item: Data) => <tr key={item.home}><td>{item.home}</td><td>{item.deadline_minutes} min</td><td>{item.met ? 'Met' : 'Missed'}</td><td>{number(item.remaining_kwh,2)} kWh</td></tr>)}
+        </tbody></table></div> : <p>No participating home has a saved deadline.</p>}
+      </div>)}
+    </details>
+    <p>These are projections from immediately after the event, not recorded household outcomes. Applied recharge is reported separately below. All inputs and results are simulated.</p>
   </section>;
 }
 
@@ -360,6 +384,7 @@ function OutageComparison({ recovery, busy, apply, relief, phaseAware }: {
         {homes.map(row => <option key={row.home}>{row.home}</option>)}</select></label>
         <p>During the first event, homes covered the shortage for {number(relief)} minutes. If power fails now, this home can run its {number(home.load_kw*1000,0)} W backed load for <strong>{number(home.brownin_minutes,0)} minutes</strong> before reaching its {number((home.reserve_fraction ?? .30)*100,0)}% reserve.</p>
         <p>Ordinary backup gives {number(home.ordinary_minutes,0)} minutes at the same load. Helping the feeder used {number(Math.max(0,home.ordinary_minutes-home.brownin_minutes),0)} minutes of that backup after recharge.</p>
+        {home.deadline_status && <p>Recharge deadline: {home.deadline_minutes == null ? 'not set for this event' : `${home.deadline_minutes} minutes after reconnection — ${home.deadline_status}`}.{home.deadline_status === 'missed' && <> At the deadline, {number(home.deadline_remaining_kwh,2)} kWh remained.</>}</p>}
         <small>Both estimates start from the same pre-event charge and use the same reserve. Ordinary backup assumes the first shortage left this home on grid supply with its battery idle. The second outage is a constant-load simulation.</small>
       </> : <p>No household supplied battery energy during this event.</p>}
     </> : <p>Apply recharge to see how much backup each participating home would have during another outage.</p>}</div>
@@ -499,6 +524,7 @@ function EquipmentScenario({ home }: { home?: Data }) {
   const [inverter, setInverter] = useState('');
   const [solar, setSolar] = useState('');
   const [reserve, setReserve] = useState('');
+  const [deadline, setDeadline] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const current = useRef<string | undefined>(undefined);
@@ -506,13 +532,14 @@ function EquipmentScenario({ home }: { home?: Data }) {
   useEffect(() => {
     let alive = true;
     setInfo(null); setError(''); setPending(false);
-    setInverter(''); setSolar(''); setReserve('');
+    setInverter(''); setSolar(''); setReserve(''); setDeadline('');
     if (home) api(`/homes/${home.id}/equipment`).then(data => {
       if (!alive) return;
       setInfo(data);
       setInverter(data.equipment.inverter_status ?? '');
       setSolar(data.equipment.rooftop_solar == null ? '' : data.equipment.rooftop_solar ? 'yes' : 'no');
       setReserve(data.equipment.reserve_fraction == null ? '' : String(data.equipment.reserve_fraction));
+      setDeadline(data.equipment.recovery_deadline_minutes == null ? '' : String(data.equipment.recovery_deadline_minutes));
     }).catch(() => { if (alive) setError('Could not load the simulated equipment record.'); });
     return () => { alive = false; };
   }, [home?.id, home?.skipped, home?.medical, home?.enrolled]);
@@ -524,6 +551,7 @@ function EquipmentScenario({ home }: { home?: Data }) {
       const data = await api(`/homes/${id}/equipment`, {
         inverter_status:inverter || null, rooftop_solar:solar === '' ? null : solar === 'yes',
         reserve_fraction:reserve === '' ? null : Number(reserve),
+        recovery_deadline_minutes:deadline === '' ? null : Number(deadline),
       });
       if (current.current === id) setInfo(data);
     } catch (e) {
@@ -534,7 +562,7 @@ function EquipmentScenario({ home }: { home?: Data }) {
   }
   return <section className="panel block equipment-scenario" data-tour="equipment-scenario">
     <h2>Household equipment scenario [SIM]</h2>
-    <p>Record example equipment details for a selected home. Save changes to update the information check. New events can optionally use these assumptions for simulated checks. Saved changes never alter an existing event and are not evidence of a real installation.</p>
+    <p>Record example equipment details for a selected home. Save changes to update the information check. New events can optionally use these assumptions for simulated checks. Saved changes never alter an existing event and are not evidence of a real installation. Set an optional recharge deadline before creating an event to compare charging policies.</p>
     {!home ? <p>Select a household above to inspect its scenario.</p> : <>
       <p>Selected home {home.id}. Its modelled backed load is {number(home.backed_kw, 2)} kW. A rooftop system is not required for the battery scenario.</p>
       <div className="battery-controls">
@@ -546,6 +574,9 @@ function EquipmentScenario({ home }: { home?: Data }) {
         </select></label>
         <label>Household reserve preference<select value={reserve} disabled={pending || !info} onChange={e => setReserve(e.target.value)}>
           <option value="">Unknown</option><option value="0.3">30%</option><option value="0.4">40%</option><option value="0.5">50%</option><option value="0.6">60%</option>
+        </select></label>
+        <label>Recharge deadline after reconnection<select value={deadline} disabled={pending || !info} onChange={e => setDeadline(e.target.value)}>
+          <option value="">Not set</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="180">3 hours</option><option value="240">4 hours</option>
         </select></label>
       </div>
       <button disabled={pending || !info} onClick={save}>Save scenario</button>

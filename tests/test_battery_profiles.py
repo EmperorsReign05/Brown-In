@@ -318,3 +318,54 @@ def test_profiled_phase_event_recovery_and_replay(client):
     client.post(path+'/recover',json={'policy':'feeder_aware','start_slot':0,'slots':4}).raise_for_status()
     check=client.post(path+'/verify-replay').json()
     assert check['matched'],check
+
+def test_recharge_deadline_is_frozen_and_replayed_with_actual_outcome(client):
+    prepare_guarded_home(client,reserve=.3)
+    equipment={'inverter_status':'compatible','rooftop_solar':False,'reserve_fraction':.3,
+               'recovery_deadline_minutes':15}
+    client.post('/homes/H-0001/equipment',json=equipment).raise_for_status()
+    eid=client.post('/events',json={'equipment_guard':True,'profile_model':True,
+                                   'forecast_deficit_kw':.1}).json()['event_id']
+    path=f'/events/{eid}'
+    client.post('/homes/H-0001/equipment',json={**equipment,'recovery_deadline_minutes':240}).raise_for_status()
+    client.get(path+'/proposal').raise_for_status()
+    client.post(path+'/approve').raise_for_status()
+    client.post(path+'/step').raise_for_status()
+    closed=client.post(path+'/close').json()
+    row=closed['rebound']['policies']['feeder_aware']['deadlines']['homes'][0]
+    assert row['deadline_minutes']==15 and row['met'] is False
+    applied=client.post(path+'/recover',json={'policy':'feeder_aware','start_slot':0,'slots':1}).json()
+    assert applied['homes'][0]['deadline_minutes']==15
+    assert applied['homes'][0]['deadline_status']=='missed'
+    assert applied['homes'][0]['deadline_remaining_kwh']>0
+    later=client.post(path+'/recover',json={'policy':'feeder_aware','start_slot':1,'slots':15}).json()
+    assert later['homes'][0]['deadline_status']=='missed'
+    assert later['homes'][0]['deadline_remaining_kwh']==pytest.approx(applied['homes'][0]['deadline_remaining_kwh'])
+    check=client.post(path+'/verify-replay').json()
+    assert check['matched'],check
+
+
+def test_equipment_deadline_validation_and_unknown_default(client):
+    path='/homes/H-0001/equipment'
+    assert client.get(path).json()['equipment']['recovery_deadline_minutes'] is None
+    assert client.post(path,json={'recovery_deadline_minutes':45}).status_code==422
+    assert client.post(path,json={'recovery_deadline_minutes':60}).json()['equipment']['recovery_deadline_minutes']==60
+
+def test_legacy_event_without_deadline_snapshot_still_replays(client):
+    import json
+    import ledger
+    eid=client.post('/events',json={'forecast_deficit_kw':20}).json()['event_id']
+    with ledger.connect() as con:
+        con.execute('UPDATE event SET deadline_snapshot_json=NULL WHERE id=?',(int(eid[2:]),))
+        row=con.execute('SELECT payload FROM replay_start WHERE event_id=?',(int(eid[2:]),)).fetchone()
+        start=json.loads(row['payload'])
+        start['event'].pop('deadline_snapshot_json',None)
+        con.execute('UPDATE replay_start SET payload=? WHERE event_id=?',(json.dumps(start),int(eid[2:])))
+    path=f'/events/{eid}'
+    client.get(path+'/proposal').raise_for_status()
+    client.post(path+'/approve').raise_for_status()
+    client.post(path+'/step').raise_for_status()
+    closed=client.post(path+'/close').json()
+    assert 'deadlines' not in closed['rebound']['policies']['immediate']
+    client.post(path+'/recover',json={'policy':'immediate','start_slot':0,'slots':1}).raise_for_status()
+    assert client.post(path+'/verify-replay').json()['matched']

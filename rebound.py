@@ -17,7 +17,32 @@ DISCHARGE_EFFICIENCY = 0.85
 CHARGE_EFFICIENCY = 0.90
 
 
-def compare_charging(homes, baseline_kw, limit_kw):
+
+def deadline_records(homes, deadlines):
+    """Set up per-home outcomes for deadlines in minutes after reconnection."""
+    records=[]
+    for home in homes:
+        home_id=home.get('id',home.get('home_id'))
+        minute=deadlines.get(str(home_id))
+        records.append({'home':f'H-{home_id:04d}', 'deadline_minutes':minute,
+                        'met':None, 'remaining_kwh':None} if minute is not None else None)
+    return records
+
+
+def update_deadline_records(records, remaining, slot):
+    for index, record in enumerate(records):
+        if record is not None and record['deadline_minutes'] == (slot+1)*15:
+            record['remaining_kwh']=remaining[index]
+            record['met']=remaining[index] <= 1e-9
+
+
+def deadline_summary(records):
+    known=[record for record in records if record is not None]
+    return {'known':len(known), 'unknown':len(records)-len(known),
+            'met':sum(record['met'] is True for record in known),
+            'missed':sum(record['met'] is False for record in known), 'homes':known}
+
+def compare_charging(homes, baseline_kw, limit_kw, deadlines=None):
     """Project four hours after all homes reconnect, using identical initial debts."""
     debts = [home['kwh'] / home.get('discharge_efficiency',DISCHARGE_EFFICIENCY) for home in homes]
     caps = [min(home['backed_kw'],home.get('max_charge_kw',home['backed_kw'])) for home in homes]
@@ -28,12 +53,15 @@ def compare_charging(homes, baseline_kw, limit_kw):
               'limit_kw': limit_kw, 'policies': {}, 'curve': []}
     for policy in ('immediate', 'staggered', 'feeder_aware'):
         remaining = debts.copy()
+        deadline_rows=deadline_records(homes,deadlines) if deadlines is not None else None
         grid_kwh = 0.0
         overloaded = 0
         peak = 0.0
         for slot, base in enumerate(baseline_kw):
             draw = charge_interval(remaining, caps, policy, slot, base, limit_kw, efficiencies)
             grid_kwh += draw * 0.25
+            if deadline_rows is not None:
+                update_deadline_records(deadline_rows,remaining,slot)
             peak = max(peak, base + draw)
             overloaded += 15 if base + draw > limit_kw + 1e-9 else 0
             if policy == 'immediate':
@@ -41,6 +69,8 @@ def compare_charging(homes, baseline_kw, limit_kw):
             result['curve'][slot][policy] = base + draw
         result['policies'][policy] = {'grid_kwh': grid_kwh, 'remaining_kwh': sum(remaining),
                                       'peak_kw': peak, 'overload_minutes': overloaded}
+        if deadline_rows is not None:
+            result['policies'][policy]['deadlines']=deadline_summary(deadline_rows)
     return result
 
 
@@ -78,7 +108,7 @@ def phase_charge_interval(remaining, caps, shares, policy, slot, baseline, limit
     return {p: requested[p] * scale for p in phases}
 
 
-def compare_phase_charging(homes, phase_inputs):
+def compare_phase_charging(homes, phase_inputs, deadlines=None):
     """Compare charging on three phases. Charger shares are assumed, not measured."""
     phases=('A','B','C')
     limits={p:phase_inputs[p]['limit_kw'] for p in phases}
@@ -96,9 +126,12 @@ def compare_phase_charging(homes, phase_inputs):
             'limits_kw':limits, 'policies':{}, 'curve':[]}
     for policy in ('immediate','staggered','feeder_aware'):
         remaining=debts.copy(); grid=0.0; overloaded=0; peaks={p:0.0 for p in phases}
+        deadline_rows=deadline_records(homes,deadlines) if deadlines is not None else None
         for slot,base in enumerate(baseline):
             draws=phase_charge_interval(remaining,caps,shares,policy,slot,base,limits,efficiencies)
             grid+=sum(draws.values())*.25
+            if deadline_rows is not None:
+                update_deadline_records(deadline_rows,remaining,slot)
             totals={p:base[p]+draws[p] for p in phases}
             for p in phases:
                 peaks[p]=max(peaks[p],totals[p])
@@ -109,4 +142,6 @@ def compare_phase_charging(homes, phase_inputs):
             result['curve'][slot][policy]=totals
         result['policies'][policy]={'grid_kwh':grid, 'remaining_kwh':sum(remaining),
                                     'phase_peaks_kw':peaks,'overload_minutes':overloaded}
+        if deadline_rows is not None:
+            result['policies'][policy]['deadlines']=deadline_summary(deadline_rows)
     return result

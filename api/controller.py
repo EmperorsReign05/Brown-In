@@ -350,6 +350,7 @@ def finish(con,e,status):
             e['clock']+=900
             con.execute('UPDATE event SET clock=? WHERE id=?',(e['clock'],e['id']))
             con.execute('UPDATE home SET last_telemetry_ts=? WHERE feeder_id=? AND online=1 AND last_telemetry_ts>=?',(e['clock'],e['feeder_id'],e['clock']-1020))
+    deadlines = (json.loads(e['deadline_snapshot_json']) if e.get('deadline_snapshot_json') is not None else None)
     if e.get('target_phase'):
         from rebound import compare_phase_charging
         from api.network import valid_mapping
@@ -366,7 +367,7 @@ def finish(con,e,status):
                     spec=event_battery_spec(e,{'id':h['home_id']})
                     if spec is None: raise HTTPException(409,'Saved battery profile is incomplete')
                     h.update(spec)
-            curve=compare_phase_charging(homes,inputs)
+            curve=compare_phase_charging(homes,inputs,deadlines)
             if e.get('profile_model'): curve['profile_model']=True
             con.execute('UPDATE event SET rebound_json=? WHERE id=?',(json.dumps(curve),e['id']))
             e['rebound_json']=json.dumps(curve)
@@ -386,7 +387,7 @@ def finish(con,e,status):
             spec=event_battery_spec(e,home)
             if spec is None: raise HTTPException(409,'Saved battery profile is incomplete')
             home.update(spec)
-    curve = compare_charging(homes, baseline, limit)
+    curve = compare_charging(homes, baseline, limit,deadlines)
     if e.get('profile_model'): curve['profile_model']=True
     if e.get('solar_scenario'):
         # All intervals align with quarter-hours. Only the assumed grid signal changes
@@ -455,6 +456,9 @@ def recover(con, event, policy, start_slot, slots):
     efficiencies=[spec['charge_efficiency'] for spec in specs]
     grid = prior.get('grid_kwh', 0.0)
     inside = prior.get('inside_window_kwh', 0.0)
+    deadlines = (json.loads(event['deadline_snapshot_json'])
+                 if event.get('deadline_snapshot_json') is not None else None)
+    deadline_checks=dict(prior.get('deadline_checks',{}))
     for slot in range(start_slot, start_slot + slots):
         point = projection['curve'][slot]
         if event.get('target_phase'):
@@ -466,6 +470,11 @@ def recover(con, event, policy, start_slot, slots):
         else:
             drawn = charge_interval(debts,caps,policy,slot,point['baseline_kw'],point['limit_kw'],efficiencies) * .25
         grid += drawn
+        if deadlines is not None:
+            for home,debt in zip(homes,debts):
+                hid=str(home['id'])
+                if deadlines.get(hid)==(slot+1)*15:
+                    deadline_checks[public_id(home['id'])]={'met':debt<=1e-9,'remaining_kwh':debt}
         if point.get('inside_window'):
             inside += drawn
     rows = []
@@ -479,10 +488,22 @@ def recover(con, event, policy, start_slot, slots):
         reserve = event_reserve(event,home['id'])
         ordinary = max(0,home['soc_before']-reserve) * minutes_per_soc
         available = max(0,soc-reserve) * minutes_per_soc
+        hid=str(home['id'])
+        deadline=deadlines.get(hid) if deadlines is not None else None
+        check=deadline_checks.get(public_id(home['id']))
+        deadline_fields=({'deadline_minutes':deadline,
+                          'deadline_status':('unknown' if deadline is None else
+                                             'met' if check and check['met'] else
+                                             'missed' if check else 'pending'),
+                          'deadline_remaining_kwh':check['remaining_kwh'] if check else None}
+                         if deadlines is not None else {})
         rows.append({'home':public_id(home['id']), 'load_kw':home['backed_kw'], 'remaining_kwh':after,
                      'ordinary_minutes':ordinary,'brownin_minutes':available,'soc_est':soc,
-                     **({'reserve_fraction':reserve} if event.get('equipment_guard') else {})})
+                     **({'reserve_fraction':reserve} if event.get('equipment_guard') else {}),
+                     **deadline_fields})
     result = {'slots':start_slot+slots,'policy':policy,'grid_kwh':grid,'remaining_kwh':sum(debts),'homes':rows}
+    if deadlines is not None:
+        result['deadline_checks']=deadline_checks
     if projection.get('solar_scenario'):
         result.update(inside_window_kwh=inside, outside_window_kwh=grid-inside)
     clock = event['clock'] + slots * 900
