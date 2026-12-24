@@ -40,3 +40,17 @@ def test_phase_charging_respects_all_phase_headrooms_and_conserves_energy():
     for point in result['curve']:
         for phase in ('A','B','C'):
             assert point['feeder_aware'][phase] <= max(point['baseline_phases_kw'][phase],point['limits_kw'][phase])+1e-9
+
+def test_individual_charging_efficiencies_and_power_caps():
+    from rebound import compare_charging
+    homes=[{'kwh':.8,'backed_kw':1,'discharge_efficiency':.8,'charge_efficiency':.8,'max_charge_kw':.4},
+           {'kwh':.9,'backed_kw':1,'discharge_efficiency':.9,'charge_efficiency':.9,'max_charge_kw':.3}]
+    result=compare_charging(homes,[0]*16,10)
+    assert result['battery_debt_kwh']==pytest.approx(2)
+    assert result['grid_required_kwh']==pytest.approx(1/.8+1/.9)
+    assert result['policies']['immediate']['peak_kw']==pytest.approx(.7)
+    assert result['policies']['immediate']['grid_kwh'] == pytest.approx(result['grid_required_kwh'])
+    assert result['policies']['immediate']['remaining_kwh']==pytest.approx(0,abs=1e-9)
+    short=compare_charging(homes,[0]*4,10)['policies']['immediate']
+    assert short['grid_kwh']==pytest.approx(.7)
+    assert short['remaining_kwh']==pytest.approx(2-.4*.8-.3*.9)

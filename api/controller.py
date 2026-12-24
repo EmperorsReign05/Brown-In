@@ -82,6 +82,48 @@ def event_reserve(e, home_id):
     return max(.30,reserve)
 
 
+
+def event_battery_spec(e, home):
+    """Use a frozen simulation profile or the original common assumptions."""
+    if not e.get('profile_model'):
+        return {'capacity_kwh':home['cap_kwh'], 'discharge_efficiency':DISCHARGE_EFFICIENCY,
+                'charge_efficiency':.90, 'max_charge_kw':home['backed_kw']}
+    spec=json.loads(e.get('battery_snapshot_json') or '{}').get(str(home['id']))
+    if not isinstance(spec,dict):
+        return None
+    for key in ('capacity_kwh','discharge_efficiency','charge_efficiency','max_charge_kw','max_discharge_kw'):
+        value=spec.get(key)
+        if not isinstance(value,(float,int)) or not math.isfinite(value) or value <= 0:
+            return None
+    if spec['discharge_efficiency']>1 or spec['charge_efficiency']>1:
+        return None
+    return spec
+
+
+def select_profiled(homes,e,target,reasons):
+    """Rank eligible homes once, allocating phase shares where applicable."""
+    from api.network import valid_mapping
+    mappings=json.loads(e.get('network_snapshot_json') or '{}').get('mappings',{})
+    candidates=[]
+    for h in homes:
+        if e.get('target_phase'):
+            shares=mappings.get(str(h['id']))
+            if not isinstance(shares,dict) or not valid_mapping(shares):
+                reasons[h['id']]='PHASE_UNKNOWN'; continue
+            share=shares.get(e['target_phase'],0)
+            if share<=0:
+                reasons[h['id']]='OTHER_PHASE'; continue
+        else:
+            share=1.0
+        candidates.append((h,h['backed_kw']*share))
+    chosen=[]; power=0.0
+    for h,kw in sorted(candidates,key=lambda row:(row[0]['turns'],row[0]['id'])):
+        if power < target:
+            chosen.append(h); power+=kw
+        else:
+            reasons[h['id']]='NOT_NEEDED'
+    return chosen,[h for h,_ in candidates],reasons,power
+
 def select_event(homes,e,target,duration=1.0):
     if not e.get('equipment_guard'):
         return select_event_unchecked(homes,e,target,duration)
@@ -101,7 +143,7 @@ def select_event(homes,e,target,duration=1.0):
         details=frozen.get(str(h['id']),{})
         if details.get('inverter_status')!='compatible':
             reasons[h['id']]='INVERTER_UNKNOWN_OR_INCOMPATIBLE'; continue
-        if details.get('battery_type') not in PROFILES:
+        if not e.get('profile_model') and details.get('battery_type') not in PROFILES:
             reasons[h['id']]='BATTERY_DETAILS_UNKNOWN'; continue
         reserve=details.get('reserve_fraction')
         if not isinstance(reserve,(int,float)) or not math.isfinite(reserve) or not 0 <= reserve <= 1:
@@ -109,10 +151,19 @@ def select_event(homes,e,target,duration=1.0):
         if any(not isinstance(h.get(key),(int,float)) or not math.isfinite(h[key]) for key in ('soc_est','cap_kwh','backed_kw','last_telemetry_ts')) or h['cap_kwh'] <= 0 or h['backed_kw'] <= 0 or not 0 <= h['soc_est'] <= 1:
             reasons[h['id']]='BATTERY_DETAILS_UNKNOWN'; continue
         params=asdict(P(seed=42)); params['floor']=event_reserve(e,h['id'])
-        ok, reason=eligible(h,h['soc_est'],h['turns'],params,h['backed_kw'],duration,now=e['clock'])
+        spec=event_battery_spec(e,h)
+        if spec is None:
+            reasons[h['id']]='BATTERY_DETAILS_UNKNOWN'; continue
+        if e.get('profile_model') and h['backed_kw'] > spec['max_discharge_kw']:
+            reasons[h['id']]='BATTERY_POWER_LIMIT'; continue
+        checked_home={**h,'cap_kwh':spec['capacity_kwh']}
+        ok, reason=eligible(checked_home,h['soc_est'],h['turns'],params,h['backed_kw'],duration,
+                            eta=spec['discharge_efficiency'],now=e['clock'])
         if not ok:
             reasons[h['id']]=reason; continue
         allowed.append(h)
+    if e.get('profile_model'):
+        return select_profiled(allowed,e,target,reasons)
     selected,candidates,other,power=select_event_unchecked(allowed,e,target,duration)
     reasons.update(other)
     return selected,candidates,reasons,power
@@ -133,7 +184,7 @@ def proposal(con,e,store=True):
     safe=eligible_power(eligible,e)
     action='dispatch' if safe>=e['forecast_deficit_kw'] and e['uncertainty']<=0.20 else 'refuse_unsafe'
     protected=sum(not h['enrolled'] for h in hs) if not e.get('target_phase') and action=='dispatch' and e['forecast_deficit_kw']>0 else 0
-    result={'equipment_guard':bool(e.get('equipment_guard')), 'target_phase':e.get('target_phase'),'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'deficit_kw':e['forecast_deficit_kw'],'target_kw':e['forecast_deficit_kw']*1.1,'eligible_homes':len(eligible),'recruited_homes':len(selected),'homes':len(selected),'expected_relief_kw':power,'safely_eligible_kw':safe,'unbacked_neighbours_protected':protected,'recommended_action':action,'exclusions':counts,'checks':{'soc_lower_bound_ok':len(eligible),'turn_cap_ok':len(eligible),'medical_excluded':counts['MEDICAL_PROTECTED'],'skipped_excluded':counts['HOUSEHOLD_SKIPPED']},'uncertainty':e['uncertainty']}
+    result={'profile_model':bool(e.get('profile_model')), 'equipment_guard':bool(e.get('equipment_guard')), 'target_phase':e.get('target_phase'),'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'deficit_kw':e['forecast_deficit_kw'],'target_kw':e['forecast_deficit_kw']*1.1,'eligible_homes':len(eligible),'recruited_homes':len(selected),'homes':len(selected),'expected_relief_kw':power,'safely_eligible_kw':safe,'unbacked_neighbours_protected':protected,'recommended_action':action,'exclusions':counts,'checks':{'soc_lower_bound_ok':len(eligible),'turn_cap_ok':len(eligible),'medical_excluded':counts['MEDICAL_PROTECTED'],'skipped_excluded':counts['HOUSEHOLD_SKIPPED']},'uncertainty':e['uncertainty']}
     if store:
         for h in hs:
             con.execute('UPDATE home SET exclusion_reason=? WHERE id=?',(reasons.get(h['id'],'SELECTED'),h['id']))
@@ -195,13 +246,23 @@ def state(con,e):
             'largest_shortfall_kw': max(gaps, default=None),
         }
         delivery['interval_kw'] = intervals
-    debt = con.execute('SELECT COALESCE(SUM(kwh), 0) FROM dispatch WHERE event_id=?',
-                       (e['id'],)).fetchone()[0] / DISCHARGE_EFFICIENCY
+    if e.get('profile_model'):
+        rows=con.execute('''SELECT d.home_id,d.kwh,h.cap_kwh,h.backed_kw FROM dispatch d
+                            JOIN home h ON h.id=d.home_id WHERE d.event_id=?''',(e['id'],)).fetchall()
+        debt=0.0
+        for row in rows:
+            spec=event_battery_spec(e,{'id':row['home_id'],'cap_kwh':row['cap_kwh'],'backed_kw':row['backed_kw']})
+            if spec is None:
+                raise HTTPException(409,'Saved battery profile is incomplete')
+            debt+=row['kwh']/spec['discharge_efficiency']
+    else:
+        debt = con.execute('SELECT COALESCE(SUM(kwh), 0) FROM dispatch WHERE event_id=?',
+                           (e['id'],)).fetchone()[0] / DISCHARGE_EFFICIENCY
     phase_estimate = None
     if e.get('network_snapshot_json'):
         from api.network import event_phase_estimate
         phase_estimate = event_phase_estimate(confirmed(con,e), json.loads(e['network_snapshot_json']))
-    return {'equipment_guard':bool(e.get('equipment_guard')), 'target_phase':e.get('target_phase'), 'target_relief_kw':target_relief(con,e), 'phase_estimate':phase_estimate, 'solar_scenario':e.get('solar_scenario'),'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if not e.get('target_phase') and e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
+    return {'profile_model':bool(e.get('profile_model')), 'equipment_guard':bool(e.get('equipment_guard')), 'target_phase':e.get('target_phase'), 'target_relief_kw':target_relief(con,e), 'phase_estimate':phase_estimate, 'solar_scenario':e.get('solar_scenario'),'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if not e.get('target_phase') and e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
 
 def release(con,e,d,reason,status='relay_confirmed_closed'):
     home=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
@@ -235,7 +296,10 @@ def step(con,e):
     for d in confirmed(con,e):
         h=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
         energy=h['backed_kw']*.25
-        drop=energy/DISCHARGE_EFFICIENCY/h['cap_kwh']
+        spec=event_battery_spec(e,h)
+        if spec is None:
+            release(con,e,d,'BATTERY_DETAILS_UNKNOWN'); continue
+        drop=energy/spec['discharge_efficiency']/spec['capacity_kwh']
         if h['soc_est']-.07-drop<=event_reserve(e,h['id']):
             release(con,e,d,'SOC_RESERVE_FLOOR'); continue
         if not h['online'] or e['clock']-h['last_telemetry_ts']>120:
@@ -258,7 +322,12 @@ def finish(con,e,status):
     for i,d in enumerate(active):
         home=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
         group=i%4 if status!='aborted' else 0
-        extra_drop=home['backed_kw']*.25*group/DISCHARGE_EFFICIENCY/home['cap_kwh']
+        spec=event_battery_spec(e,home)
+        if spec is None:
+            group=0
+            extra_drop=0
+        else:
+            extra_drop=home['backed_kw']*.25*group/spec['discharge_efficiency']/spec['capacity_kwh']
         if home['soc_est']-.07-extra_drop<=event_reserve(e,home['id']): group=0
         schedule[group].append(d)
     for i in range(4):
@@ -272,7 +341,10 @@ def finish(con,e,status):
         if i<3:
             for d in confirmed(con,e):
                 h=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
-                energy=h['backed_kw']*.25; drop=energy/DISCHARGE_EFFICIENCY/h['cap_kwh']
+                spec=event_battery_spec(e,h)
+                if spec is None:
+                    release(con,e,d,'BATTERY_DETAILS_UNKNOWN'); continue
+                energy=h['backed_kw']*.25; drop=energy/spec['discharge_efficiency']/spec['capacity_kwh']
                 con.execute('UPDATE home SET soc_est=soc_est-?,soc_true=soc_true-? WHERE id=?',(drop,drop,h['id']))
                 con.execute('UPDATE dispatch SET kwh=kwh+?,minutes=minutes+15 WHERE id=?',(energy,d['id']))
             e['clock']+=900
@@ -289,7 +361,13 @@ def finish(con,e,status):
         if (all(p in inputs for p in ('A','B','C')) and
             all(valid_mapping(mappings.get(str(h['home_id']),{})) for h in participants)):
             homes=[dict(h)|{'shares':mappings[str(h['home_id'])]} for h in participants]
+            if e.get('profile_model'):
+                for h in homes:
+                    spec=event_battery_spec(e,{'id':h['home_id']})
+                    if spec is None: raise HTTPException(409,'Saved battery profile is incomplete')
+                    h.update(spec)
             curve=compare_phase_charging(homes,inputs)
+            if e.get('profile_model'): curve['profile_model']=True
             con.execute('UPDATE event SET rebound_json=? WHERE id=?',(json.dumps(curve),e['id']))
             e['rebound_json']=json.dumps(curve)
         con.execute('UPDATE event SET end=? WHERE id=?',(iso(e['clock']),e['id']))
@@ -299,10 +377,17 @@ def finish(con,e,status):
     limit = max(0.0, feeder['base_kw'] - e['forecast_deficit_kw'])
     # Synthetic recovery demand starts at the limit and falls to 90% over an hour.
     baseline = [limit * (1 - 0.025 * min(slot, 4)) for slot in range(16)]
-    homes = con.execute("""SELECT d.kwh,h.backed_kw FROM dispatch d JOIN home h
+    homes = con.execute("""SELECT h.id,d.kwh,h.backed_kw FROM dispatch d JOIN home h
                           ON d.home_id=h.id WHERE d.event_id=? AND d.kwh>0 ORDER BY h.id""",
                         (e['id'],)).fetchall()
+    homes=[dict(row) for row in homes]
+    if e.get('profile_model'):
+        for home in homes:
+            spec=event_battery_spec(e,home)
+            if spec is None: raise HTTPException(409,'Saved battery profile is incomplete')
+            home.update(spec)
     curve = compare_charging(homes, baseline, limit)
+    if e.get('profile_model'): curve['profile_model']=True
     if e.get('solar_scenario'):
         # All intervals align with quarter-hours. Only the assumed grid signal changes
         # between cases, so their dispatch and charger schedules remain comparable.
@@ -357,10 +442,17 @@ def recover(con, event, policy, start_slot, slots):
         from api.network import valid_mapping
         if not all(valid_mapping(mappings.get(str(h['id']),{})) for h in homes):
             raise HTTPException(409,'Phase mapping unavailable for a participating home')
+    specs=[]
+    for h in homes:
+        spec=event_battery_spec(event,dict(h))
+        if spec is None:
+            raise HTTPException(409,'Saved battery profile is incomplete')
+        specs.append(spec)
     debts = ([row['remaining_kwh'] for row in prior['homes']] if prior else
-             [h['kwh'] / DISCHARGE_EFFICIENCY for h in homes])
+             [h['kwh'] / spec['discharge_efficiency'] for h,spec in zip(homes,specs)])
     initial = debts.copy()
-    caps = [h['backed_kw'] for h in homes]
+    caps = [min(h['backed_kw'],spec['max_charge_kw']) for h,spec in zip(homes,specs)]
+    efficiencies=[spec['charge_efficiency'] for spec in specs]
     grid = prior.get('grid_kwh', 0.0)
     inside = prior.get('inside_window_kwh', 0.0)
     for slot in range(start_slot, start_slot + slots):
@@ -369,21 +461,21 @@ def recover(con, event, policy, start_slot, slots):
             from rebound import phase_charge_interval
             shares=[mappings[str(h['id'])] for h in homes]
             draws=phase_charge_interval(debts,caps,shares,policy,slot,
-                                        point['baseline_phases_kw'],point['limits_kw'])
+                                        point['baseline_phases_kw'],point['limits_kw'],efficiencies)
             drawn=sum(draws.values()) * .25
         else:
-            drawn = charge_interval(debts,caps,policy,slot,point['baseline_kw'],point['limit_kw']) * .25
+            drawn = charge_interval(debts,caps,policy,slot,point['baseline_kw'],point['limit_kw'],efficiencies) * .25
         grid += drawn
         if point.get('inside_window'):
             inside += drawn
     rows = []
-    for home, before, after in zip(homes,initial,debts):
-        gain = (before - after) / home['cap_kwh']
+    for home, spec, before, after in zip(homes,specs,initial,debts):
+        gain = (before - after) / spec['capacity_kwh']
         con.execute('UPDATE home SET soc_est=min(1,soc_est+?),soc_true=min(1,soc_true+?) WHERE id=?',
                     (gain,gain,home['id']))
         soc = min(1.0,home['soc_est']+gain)
         # Estimate runtime using the same event reserve in both cases.
-        minutes_per_soc = home['cap_kwh'] * DISCHARGE_EFFICIENCY * 60 / home['backed_kw']
+        minutes_per_soc = spec['capacity_kwh'] * spec['discharge_efficiency'] * 60 / home['backed_kw']
         reserve = event_reserve(event,home['id'])
         ordinary = max(0,home['soc_before']-reserve) * minutes_per_soc
         available = max(0,soc-reserve) * minutes_per_soc

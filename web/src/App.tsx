@@ -15,6 +15,7 @@ const reasons: Record<string, [string, string]> = {
   TURN_CAP_REACHED: ['Your monthly participation limit has been reached.', 'इस महीने की भागीदारी सीमा पूरी हो चुकी है।'],
   STALE_TELEMETRY: ['Battery telemetry is out of date. We cannot safely include your home.', 'बैटरी की जानकारी पुरानी है। आपके घर को सुरक्षित रूप से शामिल नहीं कर सकते।'],
   NOT_ENROLLED: ['This home is an unbacked beneficiary and is not enrolled for dispatch.', 'यह घर बिना बैटरी वाला लाभार्थी है और डिस्पैच के लिए पंजीकृत नहीं है।'],
+  BATTERY_POWER_LIMIT: ['The backed load exceeds this illustrative battery profile’s discharge limit.', 'बैकअप लोड बैटरी की अनुमानित सीमा से अधिक है।'],
   BATTERY_DETAILS_UNKNOWN: ['The simulated battery details are missing or invalid.', 'बैटरी की जानकारी अनुपलब्ध या अमान्य है।'],
   INVERTER_UNKNOWN_OR_INCOMPATIBLE: ['Inverter compatibility is unknown or marked incompatible in this simulation.', 'इन्वर्टर की अनुकूलता अज्ञात या असंगत है।'],
   RESERVE_UNKNOWN: ['No household reserve preference is recorded for this simulation.', 'घर की आरक्षित बैटरी वरीयता दर्ज नहीं है।'],
@@ -162,8 +163,9 @@ export default function App() {
   const [scenario, setScenario] = useState('sunny');
   const [targetPhase, setTargetPhase] = useState('');
   const [equipmentGuard, setEquipmentGuard] = useState(false);
+  const [profileModel, setProfileModel] = useState(false);
   const [phaseShortage, setPhaseShortage] = useState('0.5');
-  const create = () => act(async () => { const e = await api('/events', { feeder_id: selected, solar_scenario: scenario || null, target_phase: targetPhase || null, equipment_guard: equipmentGuard, ...(targetPhase ? {forecast_deficit_kw: Number(phaseShortage)} : {}) }); await api(`/events/${e.event_id}/proposal`); }, 'Event proposed from the live safety envelope. [SIM]').then(ok => { if (ok) advance('[data-tour="create"]'); });
+  const create = () => act(async () => { const e = await api('/events', { feeder_id: selected, solar_scenario: scenario || null, target_phase: targetPhase || null, equipment_guard: equipmentGuard, profile_model: profileModel, ...(targetPhase ? {forecast_deficit_kw: Number(phaseShortage)} : {}) }); await api(`/events/${e.event_id}/proposal`); }, 'Event proposed from the live safety envelope. [SIM]').then(ok => { if (ok) advance('[data-tour="create"]'); });
   const active = state && ['running', 'approved'].includes(state.status);
   const points = state?.series?.length ? state.series : f?.forecast || [];
   const visibleHomes = data?.homes.filter((h: Data) => (!filter || h.exclusion_reason === filter) && h.id.toLowerCase().includes(search.toLowerCase())) || [];
@@ -203,15 +205,16 @@ export default function App() {
               <label>Scenario for next event <select disabled={busy || active} value={scenario} onChange={e => setScenario(e.target.value)}>
                 <option value="sunny">10:00 IST shortage, sunny recovery</option><option value="cloudy">10:00 IST shortage, cloudy recovery</option><option value="">Continue at feeder clock</option>
               </select></label>
-              <label className="equipment-guard-toggle"><input type="checkbox" checked={equipmentGuard} disabled={busy || active} onChange={e => setEquipmentGuard(e.target.checked)} />Apply saved equipment checks [SIM]</label>
-              {equipmentGuard && <p>Homes need a saved compatible inverter, known battery type and reserve preference. Values are frozen when the event is created. This remains a simulation using common battery efficiencies.</p>}
+              <label className="equipment-guard-toggle"><input type="checkbox" checked={equipmentGuard} disabled={busy || active} onChange={e => { setEquipmentGuard(e.target.checked); if (!e.target.checked) setProfileModel(false); }} />Apply saved equipment checks [SIM]</label>
+              {equipmentGuard && <label className="equipment-guard-toggle"><input type="checkbox" checked={profileModel} disabled={busy || active} onChange={e => setProfileModel(e.target.checked)} />Use illustrative battery profiles [SIM]</label>}
+              {equipmentGuard && <p>Homes need a saved compatible inverter, known battery type and reserve preference. Assumptions are frozen when the event is created. {profileModel ? 'Discharge, recharge and power limits use illustrative profiles and each home’s stored modelled capacity. Battery comparison settings do not change the event.' : 'The event uses common battery efficiencies.'} No device has been validated.</p>}
               {targetPhase && <p>This user-set synthetic shortage targets the example transformer's phase {targetPhase}. Phase recharge uses assumed charger connections.</p>}
               </div>
               {state?.solar_scenario && <p>Current event started at 10:00 IST. Assumed grid surplus: {state.solar_scenario === 'sunny' ? '12:00 to 14:00 IST' : 'none on this cloudy day'}.</p>}
               <div className="actions"><button data-tour="create" className={!active && state?.status !== 'proposed' ? 'primary' : ''} disabled={busy || active || (!!targetPhase && (!Number.isFinite(Number(phaseShortage)) || Number(phaseShortage) <= 0 || Number(phaseShortage) > 10000))} onClick={create}>Create / Propose Event</button><button data-tour="approve" className={state?.status === 'proposed' && proposal?.recommended_action === 'dispatch' ? 'primary' : ''} disabled={busy || !proposal || state?.status !== 'proposed' || proposal.recommended_action !== 'dispatch'} onClick={() => eventAction('approve')}>Approve Event</button><button data-tour="step" className={active ? 'primary' : ''} disabled={busy || !active} onClick={() => eventAction('step')}>Step +15 min</button><button data-tour="close" disabled={busy || !active} onClick={() => eventAction('close')}>Close Event</button><button className="danger" disabled={busy || !state || !['proposed', 'approved', 'running'].includes(state.status)} onClick={() => eventAction('abort')}>Emergency Abort</button></div>
             </section>
           </div>
-          {state?.equipment_guard && <p className="message">[SIM] This event uses saved equipment assumptions and each home's chosen reserve, with a minimum of 30%. Editing the equipment scenario now does not change this event. Households can still skip.</p>}
+          {state?.equipment_guard && <p className="message">[SIM] This event uses saved equipment assumptions and each home's chosen reserve, with a minimum of 30%. {state.profile_model ? 'Illustrative battery-specific efficiencies and power limits apply.' : 'Common battery efficiencies apply.'} Editing the equipment scenario now does not change this event. Households can still skip.</p>}
           {state?.target_phase && <p className="message">[SIM] Phase {state.target_phase} is the target. Phase power is estimated from simulated mappings. Household energy includes all backed phases. Recharge is a separate phase-aware projection. The feeder-only comparison is unavailable for this event.</p>}
           <section data-tour="delivery" className="panel block">
             <h2>Event delivery [SIM]</h2>
@@ -312,7 +315,7 @@ function Recovery({ model }: { model: Data }) {
   return <section data-tour="recovery">
     <h3>Compare battery recharge [SIM]</h3>
     <p>After reconnection, batteries need {number(model.battery_debt_kwh, 2)} kWh to replace what they used.
-      At 90% charging efficiency this takes {number(model.grid_required_kwh, 2)} kWh from the grid.</p>
+      {model.profile_model ? 'With the assumed battery-specific efficiencies' : 'At 90% charging efficiency'} this takes {number(model.grid_required_kwh, 2)} kWh from the grid.</p>
     <p>Immediate starts every charger together. Staggered starts four groups 15 minutes apart.
       Feeder-aware shares the spare capacity each interval.</p>
     <div className="chart"><ResponsiveContainer width="100%" height={260}><ComposedChart data={model.curve}>
@@ -329,7 +332,7 @@ function Recovery({ model }: { model: Data }) {
       <tbody>{chargingPolicies.map(([key,label]) => { const row=model.policies[key]; return <tr key={key}><th>{label}</th>
         <td>{number(row.sunny_inside_kwh,2)} / {number(row.grid_kwh-row.sunny_inside_kwh,2)} kWh</td>
         <td>0 / {number(row.grid_kwh,2)} kWh</td><td>{number(row.remaining_kwh,2)} kWh</td></tr>; })}</tbody></table></div></>}
-    <p>Four-hour projection after all homes reconnect. Other demand falls from the feeder limit to 90% over one hour. Each charger is capped at its home's backed load. Projected charging does not advance the event clock or restore stored charge.</p>
+    <p>Four-hour projection after all homes reconnect. Other demand falls from the feeder limit to 90% over one hour. Each charger is capped at its home's backed load{model.profile_model ? ' and its illustrative profile limit' : ''}. Projected charging does not advance the event clock or restore stored charge.</p>
   </section>;
 }
 
@@ -486,7 +489,7 @@ function BatteryProfileLab({ home }: { home?: Data }) {
       {comparison.map(row => <tr key={row.profile}><th>{row.label}</th><td>{row.eligible ? 'Pass' : 'Does not pass'}</td><td>{number(row.backup_minutes,0)} min</td><td>{row.grid_recharge_kwh == null ? 'Not estimated' : `${number(row.grid_recharge_kwh,2)} kWh`}</td><td>{row.assumed_wear_cost == null ? 'Not estimated' : `₹${number(row.assumed_wear_cost,2)}`}</td></tr>)}
     </tbody></table></div>}
     <p>The wear cost is the selected hypothetical rate multiplied by battery energy removed for the one-hour request. It excludes electricity, installation and other costs and is not a prediction of battery life or a payment. No wear cost is estimated if no rate is chosen or the request fails.</p>
-    <p>Backup is a constant-load estimate. Real charge, temperature, ageing, inverter limits and battery wear require equipment-specific data. The live controller still uses its existing common assumptions.</p>
+    <p>Backup is a constant-load estimate. Real charge, temperature, ageing, inverter limits and battery wear require equipment-specific data. Events use common battery assumptions unless illustrative profiles are enabled. Neither mode uses validated equipment specifications.</p>
   </section>;
 }
 

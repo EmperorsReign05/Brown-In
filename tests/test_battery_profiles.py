@@ -242,3 +242,79 @@ def test_guard_reserve_never_below_thirty_percent(client):
                           'equipment_snapshot_json':'{"1":{"reserve_fraction":0.1}}'},1)==.3
     assert event_reserve({'equipment_guard':True,
                           'equipment_snapshot_json':'{}'},1)==1
+
+def prepare_two_profiled_homes(client):
+    import ledger
+    with ledger.connect() as con:
+        con.execute("UPDATE home SET enrolled=0 WHERE feeder_id='F-12'")
+        con.execute("""UPDATE home SET enrolled=1,medical=0,skipped=0,battery_type='lead_acid',
+                    soc_est=.95,soc_true=.95,cap_kwh=2,backed_kw=.2,online=1,reach=1,turns=0 WHERE id=1""")
+        con.execute("""UPDATE home SET enrolled=1,medical=0,skipped=0,battery_type='lithium_ion',
+                    soc_est=.95,soc_true=.95,cap_kwh=2,backed_kw=.2,online=1,reach=1,turns=0 WHERE id=2""")
+    for hid in (1,2):
+        client.post(f'/homes/H-{hid:04d}/equipment',json={
+            'inverter_status':'compatible','rooftop_solar':False,'reserve_fraction':.3}).raise_for_status()
+
+
+def test_profiled_event_uses_frozen_efficiencies_and_replays(client):
+    import ledger
+    prepare_two_profiled_homes(client)
+    assert client.post('/events',json={'profile_model':True}).status_code==422
+    eid=client.post('/events',json={'equipment_guard':True,'profile_model':True,
+                                   'forecast_deficit_kw':.35}).json()['event_id']
+    path=f'/events/{eid}'
+    proposal=client.get(path+'/proposal').json()
+    assert proposal['profile_model'] and proposal['recruited_homes']==2
+    with ledger.connect() as con:
+        con.execute("UPDATE home SET battery_type='lithium_ion' WHERE id=1")
+    client.post(path+'/approve').raise_for_status()
+    state=client.post(path+'/step').json()
+    assert state['profile_model']
+    assert state['battery_debt_kwh']==pytest.approx(.05/.80+.05/.92)
+    with ledger.connect() as con:
+        rows=con.execute('SELECT id,soc_est FROM home WHERE id IN (1,2) ORDER BY id').fetchall()
+    assert rows[0]['soc_est']==pytest.approx(.95-.05/(.8*2))
+    assert rows[1]['soc_est']==pytest.approx(.95-.05/(.92*2))
+    closed=client.post(path+'/close').json()
+    assert closed['rebound']['profile_model']
+    with ledger.connect() as con:
+        energies={r['home_id']:r['kwh'] for r in con.execute('SELECT home_id,kwh FROM dispatch')}
+    expected=energies[1]/(.8*.85)+energies[2]/(.92*.93)
+    assert closed['rebound']['grid_required_kwh']==pytest.approx(expected)
+    recovery=client.post(path+'/recover',json={'policy':'immediate','start_slot':0,'slots':16})
+    assert recovery.status_code==200
+    assert recovery.json()['remaining_kwh']==pytest.approx(0,abs=1e-9)
+    assert recovery.json()['grid_kwh']==pytest.approx(expected)
+    check=client.post(path+'/verify-replay').json()
+    assert check['matched'],check
+
+
+def test_profiled_event_refuses_backed_load_above_profile_power(client):
+    import ledger
+    prepare_guarded_home(client)
+    with ledger.connect() as con:
+        con.execute('UPDATE home SET backed_kw=.6 WHERE id=1')
+    eid=client.post('/events',json={'equipment_guard':True,'profile_model':True,
+                                   'forecast_deficit_kw':.1}).json()['event_id']
+    p=client.get(f'/events/{eid}/proposal').json()
+    assert p['recommended_action']=='refuse_unsafe'
+    assert p['exclusions']['BATTERY_POWER_LIMIT']==1
+
+
+def test_profiled_phase_event_recovery_and_replay(client):
+    import ledger
+    prepare_two_profiled_homes(client)
+    with ledger.connect() as con:
+        con.execute("INSERT OR REPLACE INTO network_mapping VALUES(1,'SIM-T-F-12',1,?)",('{"A":0.5,"B":0.5}',))
+        con.execute("INSERT OR REPLACE INTO network_mapping VALUES(2,'SIM-T-F-12',1,?)",('{"A":1}',))
+    eid=client.post('/events',json={'equipment_guard':True,'profile_model':True,'target_phase':'A',
+                                   'forecast_deficit_kw':.25}).json()['event_id']
+    path=f'/events/{eid}'
+    assert client.get(path+'/proposal').json()['recruited_homes']==2
+    client.post(path+'/approve').raise_for_status()
+    client.post(path+'/step').raise_for_status()
+    state=client.post(path+'/close').json()
+    assert state['rebound']['kind']=='phase' and state['rebound']['profile_model']
+    client.post(path+'/recover',json={'policy':'feeder_aware','start_slot':0,'slots':4}).raise_for_status()
+    check=client.post(path+'/verify-replay').json()
+    assert check['matched'],check

@@ -33,6 +33,7 @@ class EventCreate(BaseModel):
     solar_scenario: Literal['sunny','cloudy'] | None = None
     target_phase: Literal['A','B','C'] | None = None
     equipment_guard: bool = False
+    profile_model: bool = False
     feeder_id:str='F-12'
     forecast_deficit_kw:float|None=Field(default=None,ge=0,le=10000,allow_inf_nan=False)
     uncertainty:float=Field(default=.07,ge=0,le=1,allow_inf_nan=False)
@@ -151,8 +152,10 @@ def create_event(payload:EventCreate):
         cur=con.execute("INSERT INTO event(feeder_id,forecast_deficit_kw,status,seed,clock,start,uncertainty) VALUES(?,?,'draft',42,?,?,?)",(payload.feeder_id,deficit,clock,c.iso(clock),payload.uncertainty))
         if payload.target_phase:
             con.execute('UPDATE event SET target_phase=? WHERE id=?', (payload.target_phase,cur.lastrowid))
+        if payload.profile_model and not payload.equipment_guard:
+            raise HTTPException(422,'Battery profiles require saved equipment checks')
         if payload.equipment_guard:
-            rows=con.execute('''SELECT h.id,h.battery_type,eq.inverter_status,eq.reserve_fraction
+            rows=con.execute('''SELECT h.id,h.battery_type,h.cap_kwh,eq.inverter_status,eq.reserve_fraction
                 FROM home h LEFT JOIN home_equipment eq ON eq.home_id=h.id WHERE h.feeder_id=?''',
                 (payload.feeder_id,)).fetchall()
             saved={str(row['id']):{'battery_type':row['battery_type'],
@@ -160,6 +163,16 @@ def create_event(payload:EventCreate):
                    for row in rows}
             con.execute('UPDATE event SET equipment_guard=1,equipment_snapshot_json=? WHERE id=?',
                         (json.dumps(saved,sort_keys=True),cur.lastrowid))
+            if payload.profile_model:
+                from api.battery_profiles import PROFILES
+                specs={}
+                for row in rows:
+                    profile=PROFILES.get(row['battery_type'])
+                    capacity=row['cap_kwh']
+                    if profile and isinstance(capacity,(float,int)) and np.isfinite(capacity) and capacity>0:
+                        specs[str(row['id'])]={**profile,'capacity_kwh':capacity}
+                con.execute('UPDATE event SET profile_model=1,battery_snapshot_json=? WHERE id=?',
+                            (json.dumps(specs,sort_keys=True),cur.lastrowid))
         if payload.solar_scenario:
             # Next 10:00 IST, including today if the feeder clock is already there.
             start = clock + (4.5 * 3600 - clock % 86400) % 86400
