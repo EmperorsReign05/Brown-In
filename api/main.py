@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 from fastapi import Depends, Header, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 import ledger
 from ledger import init_db, SIM_EPOCH
 from twin import P
@@ -219,6 +219,32 @@ def safety_case(eid:str):
 @app.post('/events/{eid}/replay')
 def replay(eid:str):
     with ledger.connect() as con: return c.safety_case(con,c.row_event(con,eid))['replay']
+
+class RenewableComparison(BaseModel):
+    surplus_kw: list[float] = Field(min_length=16, max_length=16)
+    cloudy_fraction: float = Field(default=.25, ge=0, le=1, allow_inf_nan=False)
+    forecast_uncertainty: float = Field(default=.25, ge=0, le=1, allow_inf_nan=False)
+
+    @field_validator('surplus_kw')
+    @classmethod
+    def valid_surplus(cls, values):
+        import math
+        if any(not math.isfinite(value) or not 0 <= value <= 10000 for value in values):
+            raise ValueError('Each surplus value must be finite and between 0 and 10000 kW')
+        return values
+
+
+@app.post('/events/{eid}/renewable-comparison')
+def renewable_comparison(eid: str, payload: RenewableComparison):
+    from api.renewable import compare_surplus
+    with ledger.connect() as con:
+        event=c.row_event(con,eid)
+        if event['status'] not in ('closed','aborted'):
+            raise HTTPException(409,'Finish the event before comparing charging')
+        projection=json.loads(event['rebound_json'] or '{}')
+        if not projection.get('policies') or len(projection.get('curve', [])) != 16:
+            raise HTTPException(409,'This event has no four-hour charging projection')
+        return compare_surplus(projection, **payload.model_dump())
 
 class RecoveryRequest(BaseModel):
     policy: Literal['immediate','staggered','feeder_aware']

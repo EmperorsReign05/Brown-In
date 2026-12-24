@@ -229,7 +229,7 @@ export default function App() {
           {state && ['closed', 'aborted'].includes(state.status) && <section data-tour="summary" className="panel block"><h2>Event summary [SIM]</h2><p>{state.status === 'aborted' ? 'The event was stopped.' : 'The event has finished.'} The forecast {state.target_phase ? `phase ${state.target_phase}` : "feeder"} shortage was {number(state.deficit_kw)} kW. The highest recorded {state.target_phase ? "estimated phase reduction" : "confirmed reduction"} was {number(peakRelief)} kW. This snapshot does not establish coverage throughout the event.</p><p>Open Audit &amp; Limits for the timeline, early releases and receipts.</p></section>}
           <div className="analysis-grid">
             {!state?.target_phase && <section className="panel forecast-panel"><h2>Load, supply & confirmed relief [SIM]</h2><p>{state?.series?.length ? 'Live controller steps, including staggered reconnection' : 'Seeded twin forecast · create an event to see closed-loop steps'}</p><LoadChart points={points} /></section>}
-            {state?.rebound && <section className="panel recovery-panel"><Recovery model={state.rebound} /></section>}
+            {state?.rebound && <section className="panel recovery-panel"><Recovery model={state.rebound} />{state.rebound?.policies && <SolarScenarioLab key={eventId} eventId={eventId} phaseAware={state.rebound.kind === 'phase'} />}</section>}
           </div>
           {state?.rebound?.policies && <OutageComparison key={eventId} recovery={state.applied_recovery} busy={busy}
               phaseAware={state.rebound.kind === 'phase'} relief={state.delivery?.covered_minutes} apply={(policy, slots) => act(async () => {
@@ -553,4 +553,53 @@ function EquipmentScenario({ home }: { home?: Data }) {
       <p>This information check does not test equipment or guarantee battery reserve. New events may use the saved assumptions only when equipment checks are selected.</p>
     </>}
   </section>;
+}
+
+
+function SolarScenarioLab({ eventId, phaseAware }: { eventId: string; phaseAware: boolean }) {
+  const [peak, setPeak] = useState('10');
+  const [start, setStart] = useState('4');
+  const [cloudy, setCloudy] = useState('0.25');
+  const [uncertainty, setUncertainty] = useState('0.25');
+  const [result, setResult] = useState<Data | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  async function compare() {
+    setPending(true); setError(''); setResult(null);
+    const first=Number(start), amount=Number(peak);
+    const signal=Array.from({length:16}, (_, i) => i >= first && i < first + 8 ? amount : 0);
+    try {
+      setResult(await api(`/events/${eventId}/renewable-comparison`,
+        {surplus_kw:signal, cloudy_fraction:Number(cloudy), forecast_uncertainty:Number(uncertainty)}));
+    } catch (e) { setError((e as Error).message); }
+    finally { setPending(false); }
+  }
+  function clear(change: () => void) { change(); setResult(null); setError(''); }
+  const invalid=peak.trim()==='' || !Number.isFinite(Number(peak)) || Number(peak)<0 || Number(peak)>10000;
+  return <details className="solar-lab" data-tour="solar-lab">
+    <summary>Explore a solar-surplus scenario [SIM]</summary>
+    <p>Set an illustrative grid surplus for a two-hour window after reconnection. The comparison uses the same original four-hour charging projections; it does not reschedule or apply charging.</p>
+    <div className="solar-controls">
+      <label>Assumed surplus (kW)<input type="number" min="0" max="10000" step="1" value={peak} disabled={pending} onChange={e => clear(() => setPeak(e.target.value))} /></label>
+      <label>Window starts after reconnection<select value={start} disabled={pending} onChange={e => clear(() => setStart(e.target.value))}>
+        <option value="0">Immediately</option><option value="4">After 1 hour</option><option value="8">After 2 hours</option>
+      </select></label>
+      <label>Cloudy surplus compared with sunny<select value={cloudy} disabled={pending} onChange={e => clear(() => setCloudy(e.target.value))}>
+        <option value="0">0%</option><option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100%</option>
+      </select></label>
+      <label>Forecast reduction for lower case<select value={uncertainty} disabled={pending} onChange={e => clear(() => setUncertainty(e.target.value))}>
+        <option value="0">0%</option><option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100%</option>
+      </select></label>
+    </div>
+    <button disabled={pending || invalid} onClick={compare}>Compare solar scenarios</button>
+    {invalid && <p role="status">Enter a surplus between 0 and 10,000 kW.</p>}
+    {error && <p role="alert">{error}</p>}
+    {result && <div className="table-wrap"><table><thead><tr><th>Charging policy</th><th>Sunny overlap</th><th>Cloudy overlap</th><th>Lower forecast overlap</th><th>Grid energy</th><th>Above limit</th><th>Battery still owed</th></tr></thead>
+      <tbody>{result.policies.map((row: Data) => <tr key={row.policy}>
+        <th>{row.policy === 'feeder_aware' ? (phaseAware ? 'Phase-aware' : 'Feeder-aware') : row.policy === 'immediate' ? 'Immediate' : 'Staggered'}</th>
+        <td>{number(row.sunny_overlap_kwh,2)} kWh</td><td>{number(row.cloudy_overlap_kwh,2)} kWh</td><td>{number(row.forecast_low_overlap_kwh,2)} kWh</td>
+        <td>{number(row.grid_kwh,2)} kWh</td><td>{row.overload_minutes} min</td><td>{number(row.remaining_kwh,2)} kWh</td>
+      </tr>)}</tbody></table></div>}
+    <p>Overlap is the smaller of charging power and assumed surplus in each interval. It is an upper bound on timing overlap, not measured solar use, avoided curtailment, emissions or a guarantee. The surplus is not reserved for these homes. Values and charger phase connections are synthetic.</p>
+  </details>;
 }
