@@ -34,6 +34,7 @@ def create_schema(con):
     CREATE TABLE IF NOT EXISTS receipt (id INTEGER PRIMARY KEY, dispatch_id INTEGER, kwh_shifted REAL, minutes REAL, soc_before REAL, soc_after REAL, turns_after INTEGER, signature TEXT);
     CREATE TABLE IF NOT EXISTS consent (home_id INTEGER PRIMARY KEY, version TEXT, accepted_at TEXT, skip_count INTEGER);
     CREATE TABLE IF NOT EXISTS feeder (id TEXT PRIMARY KEY, risk TEXT, deficit_kw REAL, base_kw REAL, seed INTEGER);
+    CREATE TABLE IF NOT EXISTS home_equipment (home_id INTEGER PRIMARY KEY, inverter_status TEXT, rooftop_solar INTEGER, reserve_fraction REAL);
     CREATE TABLE IF NOT EXISTS network_transformer (id TEXT PRIMARY KEY, feeder_id TEXT UNIQUE NOT NULL, state_name TEXT NOT NULL, discom_name TEXT NOT NULL, substation_name TEXT NOT NULL, label TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS network_phase (transformer_id TEXT NOT NULL, phase TEXT NOT NULL, load_kw REAL NOT NULL, limit_kw REAL NOT NULL, PRIMARY KEY(transformer_id,phase));
     CREATE TABLE IF NOT EXISTS network_mapping (home_id INTEGER PRIMARY KEY, transformer_id TEXT NOT NULL, verified INTEGER NOT NULL, shares_json TEXT NOT NULL);

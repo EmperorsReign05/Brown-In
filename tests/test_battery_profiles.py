@@ -72,3 +72,50 @@ def test_uncertainty_and_explicit_wear_cost(client):
     unknown=client.post('/battery/compare',json={'profile':'unknown','wear_cost_per_kwh':5}).json()
     assert unknown['status']=='unknown' and 'assumed_wear_cost' not in unknown
     assert client.post('/battery/compare',json={**base,'wear_cost_per_kwh':-1}).status_code==422
+
+def test_equipment_scenario_keeps_unknown_and_participation_separate(client):
+    import ledger
+    with ledger.connect() as con:
+        con.execute("""UPDATE home SET enrolled=1,medical=0,skipped=0,battery_type='lead_acid',
+                       battery_nameplate_kwh=2,soc_est=.8,backed_kw=.2 WHERE id=1""")
+    path='/homes/H-0001/equipment'
+    unknown=client.get(path).json()
+    assert unknown['equipment']['inverter_status'] is None
+    assert not unknown['information_complete']
+    assert 'Inverter compatibility is unknown.' in unknown['issues']
+    assumed={'inverter_status':'compatible','rooftop_solar':False,'reserve_fraction':.4}
+    saved=client.post(path,json=assumed).json()
+    assert saved['information_complete']
+    assert saved['equipment']['rooftop_solar']==0
+    ledger.init_db()
+    assert client.get(path).json()['equipment']==saved['equipment']
+    client.post('/homes/H-0001/skip').raise_for_status()
+    skipped=client.get(path).json()
+    assert not skipped['information_complete'] and 'Home opted out.' in skipped['issues']
+    assert skipped['equipment']==saved['equipment']
+
+
+def test_equipment_scenario_unknown_and_incompatible_never_approve(client):
+    import ledger
+    with ledger.connect() as con:
+        con.execute("""UPDATE home SET enrolled=1,medical=0,skipped=0,battery_type=NULL,
+                       battery_nameplate_kwh=2,soc_est=.8,backed_kw=.2 WHERE id=1""")
+    path='/homes/H-0001/equipment'
+    body={'inverter_status':'incompatible','rooftop_solar':None,'reserve_fraction':None}
+    result=client.post(path,json=body).json()
+    assert not result['information_complete']
+    assert 'Battery profile is unknown.' in result['issues']
+    assert 'Rooftop solar status is unknown.' in result['issues']
+    assert 'Inverter is marked incompatible in this scenario.' in result['issues']
+    assert client.post(path,json={**body,'reserve_fraction':1.1}).status_code==422
+    assert client.get('/homes/H-99999/equipment').status_code==404
+
+
+def test_scenario_save_does_not_change_event_proposal(client, proposed):
+    path=f'/events/{proposed}/proposal'
+    before=client.get(path).json()
+    response=client.post('/homes/H-0001/equipment',json={
+        'inverter_status':'incompatible','rooftop_solar':True,'reserve_fraction':.6})
+    assert response.status_code==200
+    after=client.get(path).json()
+    assert after==before

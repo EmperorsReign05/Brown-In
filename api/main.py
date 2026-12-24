@@ -52,6 +52,41 @@ def battery_comparison(payload: BatteryComparison):
     from api.battery_profiles import compare_profile
     return compare_profile(**payload.model_dump())
 
+class EquipmentScenario(BaseModel):
+    inverter_status: Literal['compatible','incompatible'] | None = None
+    rooftop_solar: bool | None = None
+    reserve_fraction: float | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+
+
+def equipment_response(con, key):
+    from api.battery_profiles import equipment_readiness
+    home=con.execute('SELECT * FROM home WHERE id=?',(key,)).fetchone()
+    if home is None:
+        raise HTTPException(404,'Unknown home')
+    row=con.execute('SELECT inverter_status,rooftop_solar,reserve_fraction FROM home_equipment WHERE home_id=?',(key,)).fetchone()
+    equipment=dict(row) if row else {'inverter_status':None,'rooftop_solar':None,'reserve_fraction':None}
+    return {'home_id':c.public_id(key), 'equipment':equipment, **equipment_readiness(dict(home),equipment)}
+
+
+@app.get('/homes/{hid}/equipment')
+def get_equipment(hid: str):
+    with ledger.connect() as con:
+        return equipment_response(con,home_key(hid))
+
+
+@app.post('/homes/{hid}/equipment', dependencies=[Depends(read_only_token)])
+def save_equipment(hid: str, payload: EquipmentScenario):
+    with transaction() as con:
+        key=home_key(hid)
+        if not con.execute('SELECT 1 FROM home WHERE id=?',(key,)).fetchone():
+            raise HTTPException(404,'Unknown home')
+        con.execute('''INSERT INTO home_equipment(home_id,inverter_status,rooftop_solar,reserve_fraction)
+                    VALUES(?,?,?,?) ON CONFLICT(home_id) DO UPDATE SET
+                    inverter_status=excluded.inverter_status,rooftop_solar=excluded.rooftop_solar,
+                    reserve_fraction=excluded.reserve_fraction''',
+                    (key,payload.inverter_status,payload.rooftop_solar,payload.reserve_fraction))
+        return equipment_response(con,key)
+
 class Fault(BaseModel):
     type:Literal['gateway_loss','stale_telemetry','medical_override']
     count:int=Field(default=15,ge=1,le=500)

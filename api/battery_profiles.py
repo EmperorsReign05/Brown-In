@@ -39,3 +39,37 @@ def compare_profile(profile, capacity_kwh, soc, reserve, uncertainty, backed_kw,
             'battery_energy_requested_kwh':battery_used, 'assumed_wear_cost':wear_cost,
             'grid_recharge_kwh':(backed_kw*duration_hours / profile['discharge_efficiency'] /
                                  profile['charge_efficiency']) if eligible else None}
+
+
+def equipment_readiness(home, equipment):
+    """Read-only, synthetic completeness check; never grants operating approval."""
+    import math
+    issues=[]
+    if not home.get('enrolled'):
+        issues.append('Home is not enrolled.')
+    if home.get('medical'):
+        issues.append('Home is medically protected.')
+    if home.get('skipped'):
+        issues.append('Home opted out.')
+    status=equipment.get('inverter_status')
+    if status not in ('compatible','incompatible'):
+        issues.append('Inverter compatibility is unknown.')
+    elif status == 'incompatible':
+        issues.append('Inverter is marked incompatible in this scenario.')
+    if home.get('battery_type') not in PROFILES:
+        issues.append('Battery profile is unknown.')
+    for key,label,lo,hi in (
+        ('battery_nameplate_kwh','Rated battery capacity',0,100),
+        ('backed_kw','Backed load',0,100),
+        ('soc_est','Estimated charge',0,1),
+    ):
+        value=home.get(key)
+        if not isinstance(value,(int,float)) or not math.isfinite(value) or not lo <= value <= hi or (key!='soc_est' and value == 0):
+            issues.append(label + ' is unknown or invalid.')
+    reserve=equipment.get('reserve_fraction')
+    if not isinstance(reserve,(int,float)) or not math.isfinite(reserve) or not 0 <= reserve <= 1:
+        issues.append('Household reserve preference is unknown.')
+    solar=equipment.get('rooftop_solar')
+    if solar not in (0,1):
+        issues.append('Rooftop solar status is unknown.')
+    return {'label':'[SIM]', 'information_complete':not issues, 'issues':issues}
