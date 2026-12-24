@@ -15,7 +15,7 @@ export const stops = [
   ['Operations', '[data-tour="outage-result"]', 'What if power fails again?', 'The sunny case assumes extra solar on the grid from noon to 2 pm. See how much charging falls in that window, then select a home to compare its remaining backup with an idle battery.'],
   ['Operations', '[data-view="Households"]', 'Meet a household', 'Click Households in the navigation to see who participated and why.'],
   ['Households', '.home-list tbody button', 'Choose a home', 'Click a household ID to open its preview.'],
-  ['Households', '.phone', 'Read the household’s view', 'This is a simulated household view. It shows the battery level, why the home was included or excluded, its credit, and its choice to skip.'],
+  ['Households', '.phone', 'Read the household’s view', 'This is a simulated household view. It shows the battery level, why the home was included or excluded, its credit, and its choice to skip. Below, explore illustrative battery profiles without changing this home or the event.'],
   ['Households', '[data-view="Field Work"]', 'Visit field operations', 'Click Field Work to see the local agent’s work.'],
   ['Field Work', '[data-tour="commission"]', 'Check installation records', 'This simulated checklist represents work an installer would need to verify. Select a home to inspect its records.'],
   ['Field Work', '[data-tour="faults"]', 'Inspect repair tickets', 'Simulated gateway failures create tickets here. An empty queue means there are no recorded tickets.'],

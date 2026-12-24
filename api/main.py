@@ -35,6 +35,22 @@ class EventCreate(BaseModel):
     feeder_id:str='F-12'
     forecast_deficit_kw:float|None=Field(default=None,ge=0,le=10000,allow_inf_nan=False)
     uncertainty:float=Field(default=.07,ge=0,le=1,allow_inf_nan=False)
+class BatteryComparison(BaseModel):
+    profile: Literal['lead_acid','lithium_ion','unknown']
+    capacity_kwh: float = Field(default=2, gt=0, le=100, allow_inf_nan=False)
+    soc: float = Field(default=.8, ge=0, le=1, allow_inf_nan=False)
+    reserve: float = Field(default=.3, ge=0, le=1, allow_inf_nan=False)
+    uncertainty: float = Field(default=.07, ge=0, le=1, allow_inf_nan=False)
+    backed_kw: float = Field(default=.2, gt=0, le=100, allow_inf_nan=False)
+    usable_fraction: float = Field(default=.8, gt=0, le=1, allow_inf_nan=False)
+    temperature_factor: float = Field(default=1, gt=0, le=1, allow_inf_nan=False)
+    duration_hours: float = Field(default=1, gt=0, le=24, allow_inf_nan=False)
+
+@app.post('/battery/compare')
+def battery_comparison(payload: BatteryComparison):
+    from api.battery_profiles import compare_profile
+    return compare_profile(**payload.model_dump())
+
 class Fault(BaseModel):
     type:Literal['gateway_loss','stale_telemetry','medical_override']
     count:int=Field(default=15,ge=1,le=500)

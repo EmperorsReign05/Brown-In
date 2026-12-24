@@ -200,3 +200,8 @@ nav button,.sidebar-walkthrough{display:flex;align-items:center;gap:11px;white-s
 .event-setup>p{grid-column:1/-1;margin:0}
 .event-setup label{min-width:0}
 @media(max-width:540px){.event-setup{grid-template-columns:1fr}.network-path{padding-left:20px}.network-path li:first-child{margin-left:-20px}}
+
+.battery-controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px;margin:18px 0}
+.battery-result{background:#f4f8f4;border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.battery-result>p{margin:0}
+.battery-result .exclusions{margin-top:14px}
