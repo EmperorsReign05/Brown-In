@@ -38,15 +38,56 @@ def confirmed(con,e):
 
 def relief(con,e): return sum(d['backed_kw'] for d in confirmed(con,e))
 
+def target_relief(con,e):
+    if not e.get('target_phase'):
+        return relief(con,e)
+    from api.network import event_phase_estimate
+    if not e.get('network_snapshot_json'):
+        return 0.0
+    estimate = event_phase_estimate(confirmed(con,e), json.loads(e['network_snapshot_json']))
+    return estimate['estimated_kw'][e['target_phase']]
+
+def select_event(homes,e,target,duration=1.0):
+    if not e.get('target_phase'):
+        return select_live(homes,target,e['clock'],duration)
+    from api.network import valid_mapping
+    _, eligible, reasons, _ = select_live(homes,0,e['clock'],duration)
+    mappings=json.loads(e['network_snapshot_json'] or '{}').get('mappings',{})
+    candidates=[]
+    for h in eligible:
+        shares=mappings.get(str(h['id']))
+        if not isinstance(shares,dict) or not valid_mapping(shares):
+            reasons[h['id']]='PHASE_UNKNOWN'
+        elif shares.get(e['target_phase'],0)<=0:
+            reasons[h['id']]='OTHER_PHASE'
+        else:
+            reasons.pop(h['id'],None)
+            candidates.append((h,h['backed_kw']*shares[e['target_phase']]))
+    selected=[]; power=0.0
+    for home, contribution in sorted(candidates,key=lambda item:(item[0]['turns'],item[0]['id'])):
+        if power < target:
+            selected.append(home); power+=contribution
+        else:
+            reasons[home['id']]='NOT_NEEDED'
+    return selected,[h for h,_ in candidates],reasons,power
+
+def eligible_power(homes,e):
+    if not e.get('target_phase'):
+        return sum(h['backed_kw'] for h in homes)
+    mapping=json.loads(e['network_snapshot_json'] or '{}').get('mappings',{})
+    return sum(h['backed_kw']*mapping[str(h['id'])][e['target_phase']]
+               for h in homes)
+
+
 def proposal(con,e,store=True):
     hs=households(con,e['feeder_id'])
-    selected,eligible,reasons,power=select_live(hs,e['forecast_deficit_kw']*1.1,e['clock'])
+    selected,eligible,reasons,power=select_event(hs,e,e['forecast_deficit_kw']*1.1)
     counts=dict(Counter(reasons.values()))
     for code in ('MEDICAL_PROTECTED','HOUSEHOLD_SKIPPED','LOW_SOC_RESERVE','TURN_CAP_REACHED','STALE_TELEMETRY','NOT_NEEDED','NOT_ENROLLED'): counts.setdefault(code,0)
-    safe=sum(h['backed_kw'] for h in eligible)
+    safe=eligible_power(eligible,e)
     action='dispatch' if safe>=e['forecast_deficit_kw'] and e['uncertainty']<=0.20 else 'refuse_unsafe'
-    protected=sum(not h['enrolled'] for h in hs) if action=='dispatch' and e['forecast_deficit_kw']>0 else 0
-    result={'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'deficit_kw':e['forecast_deficit_kw'],'target_kw':e['forecast_deficit_kw']*1.1,'eligible_homes':len(eligible),'recruited_homes':len(selected),'homes':len(selected),'expected_relief_kw':power,'safely_eligible_kw':safe,'unbacked_neighbours_protected':protected,'recommended_action':action,'exclusions':counts,'checks':{'soc_lower_bound_ok':len(eligible),'turn_cap_ok':len(eligible),'medical_excluded':counts['MEDICAL_PROTECTED'],'skipped_excluded':counts['HOUSEHOLD_SKIPPED']},'uncertainty':e['uncertainty']}
+    protected=sum(not h['enrolled'] for h in hs) if not e.get('target_phase') and action=='dispatch' and e['forecast_deficit_kw']>0 else 0
+    result={'target_phase':e.get('target_phase'),'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'deficit_kw':e['forecast_deficit_kw'],'target_kw':e['forecast_deficit_kw']*1.1,'eligible_homes':len(eligible),'recruited_homes':len(selected),'homes':len(selected),'expected_relief_kw':power,'safely_eligible_kw':safe,'unbacked_neighbours_protected':protected,'recommended_action':action,'exclusions':counts,'checks':{'soc_lower_bound_ok':len(eligible),'turn_cap_ok':len(eligible),'medical_excluded':counts['MEDICAL_PROTECTED'],'skipped_excluded':counts['HOUSEHOLD_SKIPPED']},'uncertainty':e['uncertainty']}
     if store:
         for h in hs:
             con.execute('UPDATE home SET exclusion_reason=? WHERE id=?',(reasons.get(h['id'],'SELECTED'),h['id']))
@@ -61,7 +102,7 @@ def gateway(home):
 def recruit(con,e,target,wave):
     used={r[0] for r in con.execute('SELECT home_id FROM dispatch WHERE event_id=?',(e['id'],))}
     hs=[h for h in households(con,e['feeder_id']) if h['id'] not in used]
-    selected,_,_,_=select_live(hs,target,e['clock'],max(.25,1-e['step_index']*.25))
+    selected,_,_,_=select_event(hs,e,target,max(.25,1-e['step_index']*.25))
     con.execute('UPDATE event SET wave=? WHERE id=?',(wave,e['id'])); e['wave']=wave
     for home in selected:
         cur=con.execute("INSERT INTO dispatch(event_id,home_id,wave,commanded_at,status,soc_before) VALUES(?,?,?,?,'commanded',?)",(e['id'],home['id'],wave,iso(e['clock']),home['soc_est']))
@@ -80,6 +121,10 @@ def snapshot(con,e,rebound_kw=0.0):
     feeder=con.execute('SELECT * FROM feeder WHERE id=?',(e['feeder_id'],)).fetchone()
     power=relief(con,e)
     point={'step_index':e['step_index'],'timestamp':iso(e['clock']),'deficit_kw':e['forecast_deficit_kw'],'confirmed_relief_kw':power,'active_homes':len(confirmed(con,e)),'wave':e['wave'],'rebound_kw':rebound_kw,'forecast_net_load_kw':feeder['base_kw'],'available_supply_kw':feeder['base_kw']-e['forecast_deficit_kw'],'post_brownin_net_load_kw':feeder['base_kw']-power+rebound_kw}
+    if e.get('target_phase'):
+        # A transformer phase shortage is not a feeder-wide supply limit.
+        point['available_supply_kw'] = None
+        point['target_phase'] = e['target_phase']
     if e.get('network_snapshot_json'):
         from api.network import event_phase_estimate
         point['phase_estimate'] = event_phase_estimate(confirmed(con,e), json.loads(e['network_snapshot_json']))
@@ -89,16 +134,17 @@ def snapshot(con,e,rebound_kw=0.0):
 def state(con,e):
     power=relief(con,e)
     hs=households(con,e['feeder_id'])
-    intervals = [json.loads(row[0])['delivered_kw'] for row in con.execute(
+    records = [json.loads(row[0]) for row in con.execute(
         "SELECT payload FROM audit WHERE event_id=? AND type='delivery_interval' ORDER BY id",
         (e['id'],))]
+    intervals = [r['delivered_kw'] for r in records]
     delivery = None  # Older events lack interval evidence.
     if len(intervals) == e['step_index']:
         target = e['forecast_deficit_kw']
         gaps = [max(0.0, target - kw) for kw in intervals]
         delivery = {
             'covered_minutes': 15 * sum(target > 0 and gap <= 1e-9 for gap in gaps),
-            'shifted_kwh': sum(intervals) * 0.25,
+            'shifted_kwh': sum(r.get('household_kw',r['delivered_kw']) for r in records) * 0.25,
             'latest_shortfall_kw': gaps[-1] if gaps else None,
             'largest_shortfall_kw': max(gaps, default=None),
         }
@@ -109,7 +155,7 @@ def state(con,e):
     if e.get('network_snapshot_json'):
         from api.network import event_phase_estimate
         phase_estimate = event_phase_estimate(confirmed(con,e), json.loads(e['network_snapshot_json']))
-    return {'phase_estimate':phase_estimate, 'solar_scenario':e.get('solar_scenario'),'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
+    return {'target_phase':e.get('target_phase'), 'target_relief_kw':target_relief(con,e), 'phase_estimate':phase_estimate, 'solar_scenario':e.get('solar_scenario'),'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if not e.get('target_phase') and e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
 
 def release(con,e,d,reason,status='relay_confirmed_closed'):
     home=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
@@ -150,11 +196,11 @@ def step(con,e):
             release(con,e,d,'STALE_TELEMETRY' if h['online'] else 'GATEWAY_LOSS', 'relay_confirmed_closed' if h['online'] else 'unreachable'); continue
         con.execute('UPDATE home SET soc_est=soc_est-?,soc_true=soc_true-? WHERE id=?',(drop,drop,h['id']))
         con.execute('UPDATE dispatch SET kwh=kwh+?,minutes=minutes+15 WHERE id=?',(energy,d['id']))
-    audit(con, e, 'delivery_interval', {'delivered_kw': relief(con, e)})
+    audit(con, e, 'delivery_interval', {'delivered_kw': target_relief(con, e), 'household_kw': relief(con, e)})
     if e['step_index']>=4: return finish(con,e,'closed')
     deficit=e['forecast_deficit_kw']
-    if relief(con,e)<deficit*.98 and e['wave']<3:
-        recruit(con,e,(deficit-relief(con,e))*1.1,e['wave']+1)
+    if target_relief(con,e)<deficit*.98 and e['wave']<3:
+        recruit(con,e,(deficit-target_relief(con,e))*1.1,e['wave']+1)
     snapshot(con,e)
     return state(con,e)
 
@@ -186,6 +232,10 @@ def finish(con,e,status):
             e['clock']+=900
             con.execute('UPDATE event SET clock=? WHERE id=?',(e['clock'],e['id']))
             con.execute('UPDATE home SET last_telemetry_ts=? WHERE feeder_id=? AND online=1 AND last_telemetry_ts>=?',(e['clock'],e['feeder_id'],e['clock']-1020))
+    if e.get('target_phase'):
+        con.execute('UPDATE event SET end=? WHERE id=?',(iso(e['clock']),e['id']))
+        transition(con,e,status)
+        return state(con,e)
     feeder = con.execute('SELECT base_kw FROM feeder WHERE id=?', (e['feeder_id'],)).fetchone()
     limit = max(0.0, feeder['base_kw'] - e['forecast_deficit_kw'])
     # Synthetic recovery demand starts at the limit and falls to 90% over an hour.
@@ -224,6 +274,8 @@ def safety_case(con,e):
     return {'label':'[SIM]','seed':e['seed'],'feeder_id':e['feeder_id'],'forecast_deficit_kw':e['forecast_deficit_kw'],'confirmed_relief_kw':relief(con,e),'recommended_action':p['recommended_action'],'exclusions_by_reason':p['exclusions'],'min_soc_margin':min((d['soc_est']-.07-.3 for d in ds if d['confirmed_at']),default=None),'max_turns_after':max((d['turns'] for d in ds),default=0),'faults_injected':[json.loads(r['payload']) for r in logs if r['type']=='fault'],'failsafe_releases':sum(d['release_reason'] in ('GATEWAY_LOSS','SOC_RESERVE_FLOOR','REVOKED_MID_EVENT','STALE_TELEMETRY') for d in ds),'rebound_comparison':json.loads(e['rebound_json']) if e['rebound_json'] else None,'receipt_chain_head_hash':receipts[-1]['receipt_hash'] if receipts else '0'*64,'audit':logs,'replay':{'seed':e['seed'],'dispatches':[{'home_id':public_id(d['home_id']),'wave':d['wave'],'status':d['status'],'kwh':d['kwh']} for d in ds],'series':state(con,e)['series']}}
 
 def recover(con, event, policy, start_slot, slots):
+    if event.get('target_phase'):
+        raise HTTPException(409,'Phase-aware recharge is not modelled for phase events')
     if event['status'] not in ('closed','aborted'):
         raise HTTPException(409,'Finish the event before recharging.')
     newer = con.execute('SELECT 1 FROM event WHERE feeder_id=? AND id>? LIMIT 1',

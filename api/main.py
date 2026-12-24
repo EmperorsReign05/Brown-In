@@ -31,6 +31,7 @@ def transaction():
 
 class EventCreate(BaseModel):
     solar_scenario: Literal['sunny','cloudy'] | None = None
+    target_phase: Literal['A','B','C'] | None = None
     feeder_id:str='F-12'
     forecast_deficit_kw:float|None=Field(default=None,ge=0,le=10000,allow_inf_nan=False)
     uncertainty:float=Field(default=.07,ge=0,le=1,allow_inf_nan=False)
@@ -83,8 +84,20 @@ def create_event(payload:EventCreate):
         clock=last or SIM_EPOCH
         if con.execute("SELECT 1 FROM event WHERE feeder_id=? AND status IN ('approved','running')",(payload.feeder_id,)).fetchone():
             raise HTTPException(409,'Feeder already has an active event')
-        deficit=payload.forecast_deficit_kw if payload.forecast_deficit_kw is not None else feeder['deficit_kw']
+        if payload.target_phase:
+            row = con.execute('''SELECT p.load_kw,p.limit_kw FROM network_phase p
+                JOIN network_transformer t ON t.id=p.transformer_id
+                WHERE t.feeder_id=? AND p.phase=?''', (payload.feeder_id,payload.target_phase)).fetchone()
+            if not row:
+                raise HTTPException(409,'No phase scenario for this feeder')
+            deficit = payload.forecast_deficit_kw if payload.forecast_deficit_kw is not None else max(0.0,row['load_kw']-row['limit_kw'])
+            if deficit <= 0:
+                raise HTTPException(409,'The selected phase has no shortage')
+        else:
+            deficit=payload.forecast_deficit_kw if payload.forecast_deficit_kw is not None else feeder['deficit_kw']
         cur=con.execute("INSERT INTO event(feeder_id,forecast_deficit_kw,status,seed,clock,start,uncertainty) VALUES(?,?,'draft',42,?,?,?)",(payload.feeder_id,deficit,clock,c.iso(clock),payload.uncertainty))
+        if payload.target_phase:
+            con.execute('UPDATE event SET target_phase=? WHERE id=?', (payload.target_phase,cur.lastrowid))
         if payload.solar_scenario:
             # Next 10:00 IST, including today if the feeder clock is already there.
             start = clock + (4.5 * 3600 - clock % 86400) % 86400
@@ -94,6 +107,8 @@ def create_event(payload:EventCreate):
                         AND online=1 AND last_telemetry_ts>=?""",(start,payload.feeder_id,clock-120))
         from api.network import capture_event_network
         network = capture_event_network(con, payload.feeder_id)
+        if payload.target_phase and not network:
+            raise HTTPException(409,'No phase mapping for this feeder')
         if network:
             con.execute('UPDATE event SET network_snapshot_json=? WHERE id=?',
                         (json.dumps(network, sort_keys=True), cur.lastrowid))
@@ -173,7 +188,10 @@ def homes(feeder_id:str='F-12'):
     with ledger.connect() as con:
         e=con.execute('SELECT * FROM event WHERE feeder_id=? ORDER BY id DESC LIMIT 1',(feeder_id,)).fetchone()
         hs=c.households(con,feeder_id)
-        _,_,reasons,_=select_live(hs,e['forecast_deficit_kw']*1.1 if e else 0,e['clock'] if e else SIM_EPOCH)
+        if e and e['target_phase']:
+            _,_,reasons,_=c.select_event(hs,dict(e),e['forecast_deficit_kw']*1.1)
+        else:
+            _,_,reasons,_=select_live(hs,e['forecast_deficit_kw']*1.1 if e else 0,e['clock'] if e else SIM_EPOCH)
         active={r[0] for r in con.execute("SELECT home_id FROM dispatch WHERE status='relay_confirmed_open'")}
         credits={r[0]:r[1] for r in con.execute('SELECT home_id,SUM(credit) FROM receipt GROUP BY home_id')}
         result=[]

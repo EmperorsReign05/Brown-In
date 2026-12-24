@@ -86,3 +86,54 @@ def test_event_phase_estimate_missing_or_invalid_mapping():
         {'mappings': {'1': {'A': .5, 'B': .5}, '2': {'A': .9, 'B': .9}}})
     assert result['estimated_kw'] == {'A': 3, 'B': 3, 'C': 0}
     assert result['unmapped_confirmed_homes'] == 1
+
+def test_phase_event_targets_correct_mapped_homes_and_replays(client):
+    import json
+    import ledger
+    payload = {'feeder_id':'F-12','target_phase':'A','forecast_deficit_kw':.2}
+    eid = client.post('/events',json=payload).json()['event_id']
+    proposed = client.get(f'/events/{eid}/proposal').json()
+    assert proposed['target_phase'] == 'A' and proposed['recommended_action'] == 'dispatch'
+    started = client.post(f'/events/{eid}/approve').json()
+    assert started['target_phase'] == 'A'
+    assert started['target_relief_kw'] > 0
+    with ledger.connect() as con:
+        event = con.execute('SELECT * FROM event').fetchone()
+        mapping = json.loads(event['network_snapshot_json'])['mappings']
+        dispatched = con.execute('SELECT home_id FROM dispatch').fetchall()
+        assert all(mapping[str(d['home_id'])].get('A',0)>0 for d in dispatched)
+    client.post(f'/events/{eid}/step').raise_for_status()
+    closed = client.post(f'/events/{eid}/close').json()
+    assert closed['rebound'] is None
+    assert client.post(f'/events/{eid}/recover',json={'policy':'immediate','start_slot':0,'slots':1}).status_code == 409
+    assert client.post(f'/events/{eid}/verify-replay').json()['matched']
+
+def test_phase_event_refuses_when_phase_mapping_is_unknown(client):
+    import ledger
+    with ledger.connect() as con:
+        con.execute('UPDATE network_mapping SET verified=0')
+    eid=client.post('/events',json={'target_phase':'A','forecast_deficit_kw':.2}).json()['event_id']
+    result=client.get(f'/events/{eid}/proposal').json()
+    assert result['recommended_action']=='refuse_unsafe'
+    assert result['safely_eligible_kw']==0
+    assert client.post(f'/events/{eid}/approve').status_code==409
+
+def test_zero_shortage_phase_event_is_refused(client):
+    assert client.post('/events',json={'target_phase':'A','forecast_deficit_kw':0}).status_code == 409
+
+def test_phase_event_recruitment_after_gateway_loss(client):
+    import json
+    import ledger
+    eid=client.post('/events',json={'target_phase':'A','forecast_deficit_kw':.2}).json()['event_id']
+    client.get(f'/events/{eid}/proposal').raise_for_status()
+    initial=client.post(f'/events/{eid}/approve').json()
+    assert initial['target_relief_kw'] > 0
+    client.post(f'/events/{eid}/inject-fault',json={'type':'gateway_loss','count':1}).raise_for_status()
+    client.post(f'/events/{eid}/step').raise_for_status()
+    with ledger.connect() as con:
+        event=con.execute('SELECT * FROM event').fetchone()
+        mappings=json.loads(event['network_snapshot_json'])['mappings']
+        homes=con.execute('SELECT home_id FROM dispatch').fetchall()
+        assert all(mappings[str(row['home_id'])].get('A',0)>0 for row in homes)
+    client.post(f'/events/{eid}/close').raise_for_status()
+    assert client.post(f'/events/{eid}/verify-replay').json()['matched']
