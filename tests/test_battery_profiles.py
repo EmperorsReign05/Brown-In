@@ -369,3 +369,44 @@ def test_legacy_event_without_deadline_snapshot_still_replays(client):
     assert 'deadlines' not in closed['rebound']['policies']['immediate']
     client.post(path+'/recover',json={'policy':'immediate','start_slot':0,'slots':1}).raise_for_status()
     assert client.post(path+'/verify-replay').json()['matched']
+
+
+def test_event_capacity_factors_validate_freeze_and_replay(client):
+    import json
+    import ledger
+    prepare_two_profiled_homes(client)
+    assert client.post('/events', json={'age_capacity_factor': .8}).status_code == 422
+    for value in (0, -1, 1.1):
+        assert client.post('/events', json={'equipment_guard': True, 'profile_model': True,
+                                          'temperature_capacity_factor': value}).status_code == 422
+    eid = client.post('/events', json={'equipment_guard': True, 'profile_model': True,
+        'age_capacity_factor': .8, 'temperature_capacity_factor': .9,
+        'forecast_deficit_kw': .35}).json()['event_id']
+    path = f'/events/{eid}'
+    with ledger.connect() as con:
+        event = con.execute('SELECT battery_snapshot_json FROM event WHERE id=?', (int(eid[2:]),)).fetchone()
+        spec = json.loads(event[0])['1']
+        assert spec['capacity_kwh'] == pytest.approx(2 * .8 * .9)
+        assert spec['age_capacity_factor'] == .8 and spec['temperature_capacity_factor'] == .9
+        con.execute('UPDATE home SET cap_kwh=5 WHERE id=1')
+    client.get(path + '/proposal').raise_for_status()
+    client.post(path + '/approve').raise_for_status()
+    client.post(path + '/step').raise_for_status()
+    with ledger.connect() as con:
+        soc = con.execute('SELECT soc_est FROM home WHERE id=1').fetchone()[0]
+    assert soc == pytest.approx(.95 - .05 / (.8 * 2 * .8 * .9))
+    client.post(path + '/close').raise_for_status()
+    client.post(path + '/recover', json={'policy':'immediate','start_slot':0,'slots':16}).raise_for_status()
+    check = client.post(path + '/verify-replay').json()
+    assert check['matched'], check
+
+
+def test_lower_event_capacity_can_exclude_a_home(client):
+    prepare_guarded_home(client)
+    common = {'equipment_guard': True, 'profile_model': True, 'forecast_deficit_kw': .1}
+    normal = client.post('/events', json=common).json()['event_id']
+    baseline = client.get(f'/events/{normal}/proposal').json()
+    reduced = client.post('/events', json={**common, 'age_capacity_factor': .05}).json()['event_id']
+    stressed = client.get(f'/events/{reduced}/proposal').json()
+    assert baseline['eligible_homes'] == 1
+    assert stressed['eligible_homes'] == 0

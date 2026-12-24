@@ -34,6 +34,8 @@ class EventCreate(BaseModel):
     target_phase: Literal['A','B','C'] | None = None
     equipment_guard: bool = False
     profile_model: bool = False
+    age_capacity_factor: float = Field(default=1, ge=.01, le=1, allow_inf_nan=False)
+    temperature_capacity_factor: float = Field(default=1, ge=.01, le=1, allow_inf_nan=False)
     feeder_id:str='F-12'
     forecast_deficit_kw:float|None=Field(default=None,ge=0,le=10000,allow_inf_nan=False)
     uncertainty:float=Field(default=.07,ge=0,le=1,allow_inf_nan=False)
@@ -153,6 +155,8 @@ def create_event(payload:EventCreate):
         cur=con.execute("INSERT INTO event(feeder_id,forecast_deficit_kw,status,seed,clock,start,uncertainty) VALUES(?,?,'draft',42,?,?,?)",(payload.feeder_id,deficit,clock,c.iso(clock),payload.uncertainty))
         if payload.target_phase:
             con.execute('UPDATE event SET target_phase=? WHERE id=?', (payload.target_phase,cur.lastrowid))
+        if not payload.profile_model and (payload.age_capacity_factor != 1 or payload.temperature_capacity_factor != 1):
+            raise HTTPException(422,'Capacity factors require illustrative battery profiles')
         if payload.profile_model and not payload.equipment_guard:
             raise HTTPException(422,'Battery profiles require saved equipment checks')
         if payload.equipment_guard:
@@ -171,7 +175,9 @@ def create_event(payload:EventCreate):
                     profile=PROFILES.get(row['battery_type'])
                     capacity=row['cap_kwh']
                     if profile and isinstance(capacity,(float,int)) and np.isfinite(capacity) and capacity>0:
-                        specs[str(row['id'])]={**profile,'capacity_kwh':capacity}
+                        specs[str(row['id'])]={**profile, 'capacity_kwh':capacity * payload.age_capacity_factor * payload.temperature_capacity_factor,
+                            'base_capacity_kwh':capacity, 'age_capacity_factor':payload.age_capacity_factor,
+                            'temperature_capacity_factor':payload.temperature_capacity_factor}
                 con.execute('UPDATE event SET profile_model=1,battery_snapshot_json=? WHERE id=?',
                             (json.dumps(specs,sort_keys=True),cur.lastrowid))
         if payload.solar_scenario:
