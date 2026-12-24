@@ -189,3 +189,8 @@ nav button,.sidebar-walkthrough{display:flex;align-items:center;gap:11px;white-s
 .network-path li:not(:last-child)::after{content:" →";color:#58816c}
 .network-path .network-current{background:#dcefe2;border-color:#72a787;color:#104c37}
 .network-context .network-note{font-size:11px}
+
+.phase-plan{background:#edf5ef;border:1px solid var(--line);border-radius:8px;padding:14px;margin:14px 0}
+.phase-plan h3{margin-bottom:6px}
+.phase-plan p{margin:0}
+.phase-scenario label{max-width:230px;margin-top:18px}

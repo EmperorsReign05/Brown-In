@@ -359,6 +359,7 @@ function Alternatives({ delivery, target, rebound }: { delivery: Data; target: n
 function PhaseScenario({ feederId }: { feederId: string }) {
   const [network, setNetwork] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
+  const [phase, setPhase] = useState('A');
   useEffect(() => {
     let current = true;
     setNetwork(null); setFailed(false);
@@ -373,6 +374,9 @@ function PhaseScenario({ feederId }: { feederId: string }) {
       <><p>{network.hierarchy.state} · {network.hierarchy.discom} · {network.hierarchy.substation} · {feederId} · {network.hierarchy.transformer}</p>
       <div className="table-wrap"><table><thead><tr><th>Phase</th><th>Load</th><th>Limit</th><th>Shortage</th><th>Mapped backed load</th><th>Uncovered estimate</th></tr></thead>
       <tbody>{network.phases.map((p: Data) => <tr key={p.phase}><th>{p.phase}</th><td>{number(p.load_kw)} kW</td><td>{number(p.limit_kw)} kW</td><td>{number(p.shortage_kw)} kW</td><td>{number(p.mapped_backed_kw)} kW</td><td>{number(p.remaining_kw)} kW</td></tr>)}</tbody></table></div>
+      <label>Explore a phase plan <select value={phase} onChange={e => setPhase(e.target.value)}><option>A</option><option>B</option><option>C</option></select></label>
+      {network.plans.filter((p: Data) => p.phase === phase).map((plan: Data) => <div key={plan.phase} className="phase-plan" aria-live="polite"><h3>Phase {plan.phase} planning estimate</h3><p>{plan.status === 'no_shortage' ? 'No shortage is assumed on this phase.' : <>The model estimates {number(plan.eligible_mapped_kw)} kW from {plan.eligible_mapped_homes} eligible mapped homes. A trial plan selects {plan.selected_homes} homes for {number(plan.planned_phase_kw)} kW and leaves {number(plan.remaining_kw)} kW uncovered.</>}</p></div>)}
+      <p>Each phase plan is independent. A multi-phase home may appear in more than one plan, so do not add their results. Eligibility uses current simulated battery and consent data. Plans do not send commands.</p>
       <p>{network.unknown_or_unverified_homes} homes have unknown or unverified phase mappings and are excluded. Backed load is an illustrative upper bound, not eligible or confirmed relief. This scenario does not affect event dispatch. Limits, loads and mappings are synthetic and do not model voltage or protection.</p></>}
   </section>;
 }

@@ -31,3 +31,29 @@ def test_topology_persists_and_missing_mapping_is_excluded(client):
     after = client.get('/feeders/F-12/network').json()
     assert after['unknown_or_unverified_homes'] == first['unknown_or_unverified_homes'] + 1
     assert sum(p['mapped_backed_kw'] for p in after['phases']) < sum(p['mapped_backed_kw'] for p in first['phases'])
+
+def test_phase_plan_respects_eligibility_and_mapping():
+    from api.network import phase_plan
+    homes = [{'id': 1, 'backed_kw': 6, 'turns': 1},
+             {'id': 2, 'backed_kw': 9, 'turns': 0},
+             {'id': 3, 'backed_kw': 30, 'turns': 0}]
+    mappings = {1: {'verified':True, 'shares':{'A':.5,'B':.5}},
+                2: {'verified':True, 'shares':{'B':1}},
+                3: {'verified':False, 'shares':{'A':1}}}
+    plan = phase_plan(homes, homes, mappings, 'A', 5)
+    assert plan['eligible_mapped_homes'] == 1
+    assert plan['planned_phase_kw'] == 3
+    assert plan['remaining_kw'] == 2
+    assert plan['status'] == 'insufficient'
+    assert phase_plan(homes, homes, mappings, 'C', 0)['selected_homes'] == 0
+    assert phase_plan(homes, [homes[1]], mappings, 'A', 5)['planned_phase_kw'] == 0
+
+def test_phase_plan_uses_current_eligibility(client):
+    import ledger
+    before = client.get('/feeders/F-12/network').json()
+    with ledger.connect() as con:
+        con.execute("UPDATE home SET skipped=1 WHERE feeder_id='F-12'")
+    after = client.get('/feeders/F-12/network').json()
+    assert sum(p['eligible_mapped_homes'] for p in before['plans']) > 0
+    assert all(p['eligible_mapped_kw'] == 0 for p in after['plans'])
+    assert all(p['selected_homes'] == 0 for p in after['plans'])

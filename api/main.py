@@ -248,7 +248,7 @@ def legal(current,nxt): return nxt in c.LEGAL.get(current,set())
 
 @app.get('/feeders/{feeder_id}/network')
 def network_scenario(feeder_id: str):
-    from api.network import phase_scenario
+    from api.network import phase_scenario, phase_plan
     with ledger.connect() as con:
         feeder = con.execute('SELECT * FROM feeder WHERE id=?', (feeder_id,)).fetchone()
         if feeder is None:
@@ -264,8 +264,14 @@ def network_scenario(feeder_id: str):
         phases = con.execute('SELECT * FROM network_phase WHERE transformer_id=?', (node['id'],)).fetchall()
         loads = {row['phase']: row['load_kw'] for row in phases}
         limits = {row['phase']: row['limit_kw'] for row in phases}
-        return {'label':'[SIM]', 'feeder_id':feeder_id,
+        latest = con.execute('SELECT clock FROM event WHERE feeder_id=? ORDER BY id DESC LIMIT 1', (feeder_id,)).fetchone()
+        clock = latest['clock'] if latest else SIM_EPOCH
+        _, eligible, _, _ = select_live(sample, 0, clock)
+        scenario = phase_scenario(sample, loads, limits, mappings)
+        plans = [phase_plan(sample, eligible, mappings, row['phase'], row['shortage_kw'])
+                 for row in scenario['phases']]
+        return {'label':'[SIM]', 'feeder_id':feeder_id, 'plans':plans,
                 'hierarchy': {'state':node['state_name'], 'discom':node['discom_name'],
                               'substation':node['substation_name'], 'transformer':node['label']},
                 'sample_homes':len(sample),
-                **phase_scenario(sample, loads, limits, mappings)}
+                **scenario}

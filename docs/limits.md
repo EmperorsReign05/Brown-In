@@ -14,3 +14,5 @@
 - The phase view is a separate illustrative assessment of one synthetic transformer subset. Synthetic "verified" mappings are simulation inputs, not field-verified connections. Mapped backed load is an upper bound and ignores eligibility, simultaneous delivery, voltage, neutral loading and protection. It does not influence dispatch or establish confirmed phase relief.
 
 - The illustrative transformer, phase limits and household mappings are persisted synthetic scenario inputs. Their simulated verification flags do not establish that real phase connections have been checked. Event selection, dispatch and replay remain feeder-level.
+
+- The phase trial plan is a read-only, per-phase what-if using current simulated eligibility and phase mappings. Each phase is planned independently and may reuse a multi-phase home. It is not an event proposal, command, measured delivery or proof that the household will respond.
