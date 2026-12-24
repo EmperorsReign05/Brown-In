@@ -32,6 +32,7 @@ def transaction():
 class EventCreate(BaseModel):
     solar_scenario: Literal['sunny','cloudy'] | None = None
     target_phase: Literal['A','B','C'] | None = None
+    equipment_guard: bool = False
     feeder_id:str='F-12'
     forecast_deficit_kw:float|None=Field(default=None,ge=0,le=10000,allow_inf_nan=False)
     uncertainty:float=Field(default=.07,ge=0,le=1,allow_inf_nan=False)
@@ -150,6 +151,15 @@ def create_event(payload:EventCreate):
         cur=con.execute("INSERT INTO event(feeder_id,forecast_deficit_kw,status,seed,clock,start,uncertainty) VALUES(?,?,'draft',42,?,?,?)",(payload.feeder_id,deficit,clock,c.iso(clock),payload.uncertainty))
         if payload.target_phase:
             con.execute('UPDATE event SET target_phase=? WHERE id=?', (payload.target_phase,cur.lastrowid))
+        if payload.equipment_guard:
+            rows=con.execute('''SELECT h.id,h.battery_type,eq.inverter_status,eq.reserve_fraction
+                FROM home h LEFT JOIN home_equipment eq ON eq.home_id=h.id WHERE h.feeder_id=?''',
+                (payload.feeder_id,)).fetchall()
+            saved={str(row['id']):{'battery_type':row['battery_type'],
+                    'inverter_status':row['inverter_status'],'reserve_fraction':row['reserve_fraction']}
+                   for row in rows}
+            con.execute('UPDATE event SET equipment_guard=1,equipment_snapshot_json=? WHERE id=?',
+                        (json.dumps(saved,sort_keys=True),cur.lastrowid))
         if payload.solar_scenario:
             # Next 10:00 IST, including today if the feeder clock is already there.
             start = clock + (4.5 * 3600 - clock % 86400) % 86400
@@ -240,7 +250,7 @@ def homes(feeder_id:str='F-12'):
     with ledger.connect() as con:
         e=con.execute('SELECT * FROM event WHERE feeder_id=? ORDER BY id DESC LIMIT 1',(feeder_id,)).fetchone()
         hs=c.households(con,feeder_id)
-        if e and e['target_phase']:
+        if e and (e['target_phase'] or e['equipment_guard']):
             _,_,reasons,_=c.select_event(hs,dict(e),e['forecast_deficit_kw']*1.1)
         else:
             _,_,reasons,_=select_live(hs,e['forecast_deficit_kw']*1.1 if e else 0,e['clock'] if e else SIM_EPOCH)

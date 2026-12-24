@@ -208,3 +208,6 @@ nav button,.sidebar-walkthrough{display:flex;align-items:center;gap:11px;white-s
 
 .equipment-scenario .battery-result{margin:16px 0}
 .equipment-scenario .battery-result ul{margin-bottom:0;padding-left:20px}
+
+.event-setup .equipment-guard-toggle{flex-direction:row;align-items:center;gap:9px;grid-column:1/-1}
+.equipment-guard-toggle input{width:18px;height:18px;flex:none}

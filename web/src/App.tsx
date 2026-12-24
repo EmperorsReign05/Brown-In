@@ -15,6 +15,9 @@ const reasons: Record<string, [string, string]> = {
   TURN_CAP_REACHED: ['Your monthly participation limit has been reached.', 'इस महीने की भागीदारी सीमा पूरी हो चुकी है।'],
   STALE_TELEMETRY: ['Battery telemetry is out of date. We cannot safely include your home.', 'बैटरी की जानकारी पुरानी है। आपके घर को सुरक्षित रूप से शामिल नहीं कर सकते।'],
   NOT_ENROLLED: ['This home is an unbacked beneficiary and is not enrolled for dispatch.', 'यह घर बिना बैटरी वाला लाभार्थी है और डिस्पैच के लिए पंजीकृत नहीं है।'],
+  BATTERY_DETAILS_UNKNOWN: ['The simulated battery details are missing or invalid.', 'बैटरी की जानकारी अनुपलब्ध या अमान्य है।'],
+  INVERTER_UNKNOWN_OR_INCOMPATIBLE: ['Inverter compatibility is unknown or marked incompatible in this simulation.', 'इन्वर्टर की अनुकूलता अज्ञात या असंगत है।'],
+  RESERVE_UNKNOWN: ['No household reserve preference is recorded for this simulation.', 'घर की आरक्षित बैटरी वरीयता दर्ज नहीं है।'],
   PHASE_UNKNOWN: ['Your phase mapping is missing or unverified for this event.', '?? ????? ?? ??? ???? ??? ?? ??????? ?????? ?? ???????? ???? ???'],
   OTHER_PHASE: ['Your backed load is not mapped to the target phase.', '???? ????? ??? ???? ??? ??? ?? ????? ???? ???'],
   NOT_NEEDED: ['Your home is eligible; enough power has already been selected.', 'आपका घर पात्र है; पर्याप्त बिजली पहले ही चुनी जा चुकी है।'],
@@ -158,8 +161,9 @@ export default function App() {
   }, type === 'medical_override' ? 'HTTP 403: MEDICAL_PROTECTED_IMMUTABLE. Rejected attempt recorded in audit.' : 'Fault injected; relay state and repair queue updated. [SIM]');
   const [scenario, setScenario] = useState('sunny');
   const [targetPhase, setTargetPhase] = useState('');
+  const [equipmentGuard, setEquipmentGuard] = useState(false);
   const [phaseShortage, setPhaseShortage] = useState('0.5');
-  const create = () => act(async () => { const e = await api('/events', { feeder_id: selected, solar_scenario: scenario || null, target_phase: targetPhase || null, ...(targetPhase ? {forecast_deficit_kw: Number(phaseShortage)} : {}) }); await api(`/events/${e.event_id}/proposal`); }, 'Event proposed from the live safety envelope. [SIM]').then(ok => { if (ok) advance('[data-tour="create"]'); });
+  const create = () => act(async () => { const e = await api('/events', { feeder_id: selected, solar_scenario: scenario || null, target_phase: targetPhase || null, equipment_guard: equipmentGuard, ...(targetPhase ? {forecast_deficit_kw: Number(phaseShortage)} : {}) }); await api(`/events/${e.event_id}/proposal`); }, 'Event proposed from the live safety envelope. [SIM]').then(ok => { if (ok) advance('[data-tour="create"]'); });
   const active = state && ['running', 'approved'].includes(state.status);
   const points = state?.series?.length ? state.series : f?.forecast || [];
   const visibleHomes = data?.homes.filter((h: Data) => (!filter || h.exclusion_reason === filter) && h.id.toLowerCase().includes(search.toLowerCase())) || [];
@@ -183,7 +187,7 @@ export default function App() {
       {!loading && !data && <section className="panel block"><h2>Controller unavailable</h2><p>Start the API to load the feeder. Use Retry connection above.</p></section>}
       {data && <>
         {view === 'Operations' && <>
-          <section className="summary-cards"><Metric label="Reduction needed" value={`${number(state?.deficit_kw ?? f.deficit_kw)} kW`} detail={state?.target_phase ? `Phase ${state.target_phase} shortage` : "Forecast shortage on the shared line"} /><Metric label="Safely available" value={`${number(state?.target_phase ? proposal?.safely_eligible_kw : f.available_kw)} kW`} detail="Estimated from eligible homes" /><Metric label="Confirmed now" value={`${number(state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0)} kW`} detail={state?.target_phase ? "Estimated on target phase from simulated switches" : "Simulated homes currently on battery"} /><Metric label="Peak confirmed" value={`${number(peakRelief)} kW`} detail={state?.target_phase ? "Highest estimated phase reduction, not measured" : "Highest recorded event snapshot, not a duration guarantee"} /></section>
+          <section className="summary-cards"><Metric label="Reduction needed" value={`${number(state?.deficit_kw ?? f.deficit_kw)} kW`} detail={state?.target_phase ? `Phase ${state.target_phase} shortage` : "Forecast shortage on the shared line"} /><Metric label="Safely available" value={`${number((state?.target_phase || state?.equipment_guard) ? proposal?.safely_eligible_kw : f.available_kw)} kW`} detail="Estimated from eligible homes" /><Metric label="Confirmed now" value={`${number(state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0)} kW`} detail={state?.target_phase ? "Estimated on target phase from simulated switches" : "Simulated homes currently on battery"} /><Metric label="Peak confirmed" value={`${number(peakRelief)} kW`} detail={state?.target_phase ? "Highest estimated phase reduction, not measured" : "Highest recorded event snapshot, not a duration guarantee"} /></section>
           <div className="ops-grid">
             <section className="panel network-context" aria-label="Where this feeder fits">
               <div><h2>Where this feeder fits</h2><p>Electricity reaches homes through a distribution network. BrownIn explores decisions on the selected feeder.</p></div>
@@ -199,12 +203,15 @@ export default function App() {
               <label>Scenario for next event <select disabled={busy || active} value={scenario} onChange={e => setScenario(e.target.value)}>
                 <option value="sunny">10:00 IST shortage, sunny recovery</option><option value="cloudy">10:00 IST shortage, cloudy recovery</option><option value="">Continue at feeder clock</option>
               </select></label>
+              <label className="equipment-guard-toggle"><input type="checkbox" checked={equipmentGuard} disabled={busy || active} onChange={e => setEquipmentGuard(e.target.checked)} />Apply saved equipment checks [SIM]</label>
+              {equipmentGuard && <p>Homes need a saved compatible inverter, known battery type and reserve preference. Values are frozen when the event is created. This remains a simulation using common battery efficiencies.</p>}
               {targetPhase && <p>This user-set synthetic shortage targets the example transformer's phase {targetPhase}. Phase recharge uses assumed charger connections.</p>}
               </div>
               {state?.solar_scenario && <p>Current event started at 10:00 IST. Assumed grid surplus: {state.solar_scenario === 'sunny' ? '12:00 to 14:00 IST' : 'none on this cloudy day'}.</p>}
               <div className="actions"><button data-tour="create" className={!active && state?.status !== 'proposed' ? 'primary' : ''} disabled={busy || active || (!!targetPhase && (!Number.isFinite(Number(phaseShortage)) || Number(phaseShortage) <= 0 || Number(phaseShortage) > 10000))} onClick={create}>Create / Propose Event</button><button data-tour="approve" className={state?.status === 'proposed' && proposal?.recommended_action === 'dispatch' ? 'primary' : ''} disabled={busy || !proposal || state?.status !== 'proposed' || proposal.recommended_action !== 'dispatch'} onClick={() => eventAction('approve')}>Approve Event</button><button data-tour="step" className={active ? 'primary' : ''} disabled={busy || !active} onClick={() => eventAction('step')}>Step +15 min</button><button data-tour="close" disabled={busy || !active} onClick={() => eventAction('close')}>Close Event</button><button className="danger" disabled={busy || !state || !['proposed', 'approved', 'running'].includes(state.status)} onClick={() => eventAction('abort')}>Emergency Abort</button></div>
             </section>
           </div>
+          {state?.equipment_guard && <p className="message">[SIM] This event uses saved equipment assumptions and each home's chosen reserve, with a minimum of 30%. Editing the equipment scenario now does not change this event. Households can still skip.</p>}
           {state?.target_phase && <p className="message">[SIM] Phase {state.target_phase} is the target. Phase power is estimated from simulated mappings. Household energy includes all backed phases. Recharge is a separate phase-aware projection. The feeder-only comparison is unavailable for this event.</p>}
           <section data-tour="delivery" className="panel block">
             <h2>Event delivery [SIM]</h2>
@@ -348,9 +355,9 @@ function OutageComparison({ recovery, busy, apply, relief, phaseAware }: {
       {recovery.inside_window_kwh != null && <p>Of the grid energy drawn so far, {number(recovery.inside_window_kwh,2)} kWh fell inside the assumed solar-surplus window and {number(recovery.outside_window_kwh,2)} kWh fell outside it.</p>}
       {home ? <><label>Participating home <select value={home.home} onChange={e => setSelected(e.target.value)}>
         {homes.map(row => <option key={row.home}>{row.home}</option>)}</select></label>
-        <p>During the first event, homes covered the shortage for {number(relief)} minutes. If power fails now, this home can run its {number(home.load_kw*1000,0)} W backed load for <strong>{number(home.brownin_minutes,0)} minutes</strong> before reaching its 30% reserve.</p>
+        <p>During the first event, homes covered the shortage for {number(relief)} minutes. If power fails now, this home can run its {number(home.load_kw*1000,0)} W backed load for <strong>{number(home.brownin_minutes,0)} minutes</strong> before reaching its {number((home.reserve_fraction ?? .30)*100,0)}% reserve.</p>
         <p>Ordinary backup gives {number(home.ordinary_minutes,0)} minutes at the same load. Helping the feeder used {number(Math.max(0,home.ordinary_minutes-home.brownin_minutes),0)} minutes of that backup after recharge.</p>
-        <small>Both estimates start from the same pre-event charge. Ordinary backup assumes the first shortage left this home on grid supply with its battery idle. The second outage is a constant-load simulation.</small>
+        <small>Both estimates start from the same pre-event charge and use the same reserve. Ordinary backup assumes the first shortage left this home on grid supply with its battery idle. The second outage is a constant-load simulation.</small>
       </> : <p>No household supplied battery energy during this event.</p>}
     </> : <p>Apply recharge to see how much backup each participating home would have during another outage.</p>}</div>
   </section>;
@@ -524,7 +531,7 @@ function EquipmentScenario({ home }: { home?: Data }) {
   }
   return <section className="panel block equipment-scenario" data-tour="equipment-scenario">
     <h2>Household equipment scenario [SIM]</h2>
-    <p>Record example equipment details for a selected home. Save changes to update the information check. These assumptions are separate from event dispatch and are not evidence of a real installation.</p>
+    <p>Record example equipment details for a selected home. Save changes to update the information check. New events can optionally use these assumptions for simulated checks. Saved changes never alter an existing event and are not evidence of a real installation.</p>
     {!home ? <p>Select a household above to inspect its scenario.</p> : <>
       <p>Selected home {home.id}. Its modelled backed load is {number(home.backed_kw, 2)} kW. A rooftop system is not required for the battery scenario.</p>
       <div className="battery-controls">
@@ -543,7 +550,7 @@ function EquipmentScenario({ home }: { home?: Data }) {
       {info && <div className="battery-result" role="status"><p><b>{info.information_complete ? 'Saved scenario information is complete.' : 'Saved scenario needs attention.'}</b></p>
         {info.issues.length > 0 && <ul>{info.issues.map((issue: string) => <li key={issue}>{issue}</li>)}</ul>}
       </div>}
-      <p>The check lists missing data and participation restrictions. It does not test equipment, guarantee battery reserve or change the live event rules.</p>
+      <p>This information check does not test equipment or guarantee battery reserve. New events may use the saved assumptions only when equipment checks are selected.</p>
     </>}
   </section>;
 }

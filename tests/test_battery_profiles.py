@@ -119,3 +119,126 @@ def test_scenario_save_does_not_change_event_proposal(client, proposed):
     assert response.status_code==200
     after=client.get(path).json()
     assert after==before
+
+def prepare_guarded_home(client, reserve=.4, soc=.9):
+    import ledger
+    with ledger.connect() as con:
+        con.execute("UPDATE home SET enrolled=0 WHERE feeder_id='F-12'")
+        con.execute("""UPDATE home SET enrolled=1,medical=0,skipped=0,battery_type='lead_acid',
+                    soc_est=?,soc_true=?,cap_kwh=2,backed_kw=.2,online=1,reach=1 WHERE id=1""",(soc,soc))
+    client.post('/homes/H-0001/equipment',json={
+        'inverter_status':'compatible','rooftop_solar':None,'reserve_fraction':reserve}).raise_for_status()
+
+
+def test_guard_excludes_missing_data_but_legacy_events_remain_available(client):
+    with_guard=client.post('/events',json={'equipment_guard':True,'forecast_deficit_kw':.1}).json()['event_id']
+    guarded=client.get(f'/events/{with_guard}/proposal').json()
+    assert guarded['equipment_guard'] and guarded['recommended_action']=='refuse_unsafe'
+    assert guarded['exclusions']['INVERTER_UNKNOWN_OR_INCOMPATIBLE'] > 0
+    legacy=client.post('/events',json={'forecast_deficit_kw':.1}).json()['event_id']
+    unguarded=client.get(f'/events/{legacy}/proposal').json()
+    assert not unguarded['equipment_guard'] and unguarded['recommended_action']=='dispatch'
+
+
+def test_guarded_reserve_is_frozen_and_replays(client):
+    import json
+    import ledger
+    prepare_guarded_home(client, reserve=.4)
+    eid=client.post('/events',json={'equipment_guard':True,'forecast_deficit_kw':.1}).json()['event_id']
+    proposal=client.get(f'/events/{eid}/proposal').json()
+    assert proposal['equipment_guard'] and proposal['eligible_homes']==1
+    # Later equipment edits cannot silently change the existing event.
+    client.post('/homes/H-0001/equipment',json={
+        'inverter_status':'incompatible','rooftop_solar':True,'reserve_fraction':.8}).raise_for_status()
+    approved=client.post(f'/events/{eid}/approve').json()
+    assert approved['equipment_guard'] and approved['active_homes']==1
+    client.post(f'/events/{eid}/step').raise_for_status()
+    client.post(f'/events/{eid}/close').raise_for_status()
+    recovered=client.post(f'/events/{eid}/recover',json={'policy':'immediate','start_slot':0,'slots':1}).json()
+    assert recovered['homes'][0]['reserve_fraction']==.4
+    with ledger.connect() as con:
+        frozen=json.loads(con.execute('SELECT equipment_snapshot_json FROM event').fetchone()[0])
+    assert frozen['1']['reserve_fraction']==.4
+    check=client.post(f'/events/{eid}/verify-replay').json()
+    assert check['matched'],check
+
+
+def test_guard_refuses_high_reserve_and_honours_opt_out(client):
+    prepare_guarded_home(client, reserve=.7, soc=.75)
+    eid=client.post('/events',json={'equipment_guard':True,'forecast_deficit_kw':.1}).json()['event_id']
+    proposal=client.get(f'/events/{eid}/proposal').json()
+    assert proposal['recommended_action']=='refuse_unsafe'
+    assert proposal['exclusions']['LOW_SOC_RESERVE'] == 1
+    client.post('/homes/H-0001/skip').raise_for_status()
+    assert client.get(f'/events/{eid}/proposal').json()['exclusions']['HOUSEHOLD_SKIPPED']==1
+
+
+def test_guarded_active_home_releases_before_its_chosen_reserve(client):
+    import ledger
+    prepare_guarded_home(client, reserve=.4)
+    eid=client.post('/events',json={'equipment_guard':True,'forecast_deficit_kw':.1}).json()['event_id']
+    client.get(f'/events/{eid}/proposal').raise_for_status()
+    client.post(f'/events/{eid}/approve').raise_for_status()
+    with ledger.connect() as con:
+        con.execute('UPDATE home SET soc_est=.49,soc_true=.49 WHERE id=1')
+    state=client.post(f'/events/{eid}/step').json()
+    assert state['target_relief_kw']==0
+    with ledger.connect() as con:
+        dispatch=con.execute('SELECT release_reason FROM dispatch WHERE home_id=1').fetchone()
+        assert dispatch['release_reason']=='SOC_RESERVE_FLOOR'
+        assert con.execute('SELECT soc_est FROM home WHERE id=1').fetchone()[0]==.49
+
+def test_guard_and_phase_selection_work_together(client):
+    import ledger
+    with ledger.connect() as con:
+        con.execute("UPDATE home SET enrolled=0 WHERE feeder_id='F-12'")
+        con.execute("""UPDATE home SET enrolled=1,medical=0,skipped=0,battery_type='lead_acid',
+                    soc_est=.9,soc_true=.9,cap_kwh=2,backed_kw=.2,online=1,reach=1 WHERE id=4""")
+    client.post('/homes/H-0004/equipment',json={
+        'inverter_status':'compatible','rooftop_solar':False,'reserve_fraction':.4}).raise_for_status()
+    eid=client.post('/events',json={'equipment_guard':True,'target_phase':'A',
+                                   'forecast_deficit_kw':.1}).json()['event_id']
+    p=client.get(f'/events/{eid}/proposal').json()
+    assert p['eligible_homes']==1 and p['recommended_action']=='dispatch'
+    result=client.post(f'/events/{eid}/approve').json()
+    assert result['target_phase']=='A' and result['equipment_guard']
+    client.post(f'/events/{eid}/step').raise_for_status()
+    client.post(f'/events/{eid}/close').raise_for_status()
+    check=client.post(f'/events/{eid}/verify-replay').json()
+    assert check['matched'],check
+
+
+def test_guard_does_not_treat_unknown_battery_or_reserve_as_eligible(client):
+    import ledger
+    prepare_guarded_home(client)
+    with ledger.connect() as con:
+        con.execute("UPDATE home SET battery_type=NULL WHERE id=1")
+    eid=client.post('/events',json={'equipment_guard':True,'forecast_deficit_kw':.1}).json()['event_id']
+    p=client.get(f'/events/{eid}/proposal').json()
+    assert p['exclusions']['BATTERY_DETAILS_UNKNOWN']==1 and p['recommended_action']=='refuse_unsafe'
+    with ledger.connect() as con:
+        con.execute("UPDATE home SET battery_type='lead_acid' WHERE id=1")
+    client.post('/homes/H-0001/equipment',json={
+        'inverter_status':'compatible','rooftop_solar':False,'reserve_fraction':None}).raise_for_status()
+    eid2=client.post('/events',json={'equipment_guard':True,'forecast_deficit_kw':.1}).json()['event_id']
+    p2=client.get(f'/events/{eid2}/proposal').json()
+    assert p2['exclusions']['RESERVE_UNKNOWN']==1 and p2['recommended_action']=='refuse_unsafe'
+
+def test_guarded_event_opt_out_is_recorded_and_replays(client):
+    prepare_guarded_home(client, reserve=.4)
+    eid=client.post('/events',json={'equipment_guard':True,'forecast_deficit_kw':.1}).json()['event_id']
+    client.get(f'/events/{eid}/proposal').raise_for_status()
+    client.post(f'/events/{eid}/approve').raise_for_status()
+    client.post('/homes/H-0001/skip').raise_for_status()
+    assert client.get(f'/events/{eid}/state').json()['active_homes']==0
+    client.post(f'/events/{eid}/close').raise_for_status()
+    check=client.post(f'/events/{eid}/verify-replay').json()
+    assert check['matched'],check
+
+
+def test_guard_reserve_never_below_thirty_percent(client):
+    from api.controller import event_reserve
+    assert event_reserve({'equipment_guard':True,
+                          'equipment_snapshot_json':'{"1":{"reserve_fraction":0.1}}'},1)==.3
+    assert event_reserve({'equipment_guard':True,
+                          'equipment_snapshot_json':'{}'},1)==1
