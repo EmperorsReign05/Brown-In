@@ -12,3 +12,5 @@
 - No emissions, cost-saving, reliability or adoption claim is made beyond the explicitly labelled synthetic model assumptions and results. Software check evidence applies only to the verified revision; changes require rerunning verification.
 - Household identity must not appear in exported receipts, fairness views or screenshots. Receipt exports use a fixed pseudonymous allowlist. Any future pilot needs a consent, data-minimisation and retention review.
 - The phase view is a separate illustrative assessment of one synthetic transformer subset. Synthetic "verified" mappings are simulation inputs, not field-verified connections. Mapped backed load is an upper bound and ignores eligibility, simultaneous delivery, voltage, neutral loading and protection. It does not influence dispatch or establish confirmed phase relief.
+
+- The illustrative transformer, phase limits and household mappings are persisted synthetic scenario inputs. Their simulated verification flags do not establish that real phase connections have been checked. Event selection, dispatch and replay remain feeder-level.

@@ -20,3 +20,14 @@ def test_network_api_is_synthetic_and_feeder_specific(client):
     assert result['label'] == '[SIM]' and result['feeder_id'] == 'F-12'
     assert result['unknown_or_unverified_homes'] > 0
     assert client.get('/feeders/missing/network').status_code == 404
+
+def test_topology_persists_and_missing_mapping_is_excluded(client):
+    import ledger
+    first = client.get('/feeders/F-12/network').json()
+    with ledger.connect() as con:
+        row = con.execute("SELECT home_id FROM network_mapping WHERE transformer_id='SIM-T-F-12' LIMIT 1").fetchone()
+        con.execute('DELETE FROM network_mapping WHERE home_id=?', (row['home_id'],))
+    ledger.init_db()
+    after = client.get('/feeders/F-12/network').json()
+    assert after['unknown_or_unverified_homes'] == first['unknown_or_unverified_homes'] + 1
+    assert sum(p['mapped_backed_kw'] for p in after['phases']) < sum(p['mapped_backed_kw'] for p in first['phases'])

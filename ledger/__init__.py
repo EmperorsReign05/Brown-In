@@ -22,6 +22,7 @@ def init_db(path=None):
     with connect(path) as con:
         create_schema(con)
         seed_feeders(con)
+        seed_network(con)
 
 def create_schema(con):
     con.executescript('''
@@ -33,6 +34,9 @@ def create_schema(con):
     CREATE TABLE IF NOT EXISTS receipt (id INTEGER PRIMARY KEY, dispatch_id INTEGER, kwh_shifted REAL, minutes REAL, soc_before REAL, soc_after REAL, turns_after INTEGER, signature TEXT);
     CREATE TABLE IF NOT EXISTS consent (home_id INTEGER PRIMARY KEY, version TEXT, accepted_at TEXT, skip_count INTEGER);
     CREATE TABLE IF NOT EXISTS feeder (id TEXT PRIMARY KEY, risk TEXT, deficit_kw REAL, base_kw REAL, seed INTEGER);
+    CREATE TABLE IF NOT EXISTS network_transformer (id TEXT PRIMARY KEY, feeder_id TEXT UNIQUE NOT NULL, state_name TEXT NOT NULL, discom_name TEXT NOT NULL, substation_name TEXT NOT NULL, label TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS network_phase (transformer_id TEXT NOT NULL, phase TEXT NOT NULL, load_kw REAL NOT NULL, limit_kw REAL NOT NULL, PRIMARY KEY(transformer_id,phase));
+    CREATE TABLE IF NOT EXISTS network_mapping (home_id INTEGER PRIMARY KEY, transformer_id TEXT NOT NULL, verified INTEGER NOT NULL, shares_json TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS replay_start (event_id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS replay_action (id INTEGER PRIMARY KEY, event_id INTEGER, payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS request_result (scope TEXT, token TEXT, response TEXT, PRIMARY KEY(scope, token));
@@ -80,6 +84,28 @@ def seed_feeders(con):
             con.execute('''INSERT INTO home(id,feeder_id,enrolled,medical,language,battery_nameplate_kwh,backed_share,soc_est,soc_true,turns,skipped,backed_kw,last_telemetry_ts,cap_kwh,base_kw,reach)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)''', (hid,fid,int(h['enr'][i]),int(h['med'][i]),'en',float(h['cap'][i]),float(h['phi'][i]),est,soc,int(rng.integers(0,5)),int(ev['skip'][i]),float(h['base'][i]*h['phi'][i]),SIM_EPOCH,float(h['cap'][i]),float(h['base'][i]),1.0 if ev['reach_u'][i]<p.reach else 0.0))
             con.execute("INSERT INTO device(id,home_id,relay_state) VALUES(?,?,'closed')",(hid,hid))
+
+
+def seed_network(con):
+    """Add synthetic topology once per feeder, without replacing existing mappings."""
+    for feeder in con.execute('SELECT id FROM feeder ORDER BY id').fetchall():
+        fid = feeder['id']
+        if con.execute('SELECT 1 FROM network_transformer WHERE feeder_id=?', (fid,)).fetchone():
+            continue
+        transformer = 'SIM-T-' + fid
+        con.execute('INSERT INTO network_transformer VALUES(?,?,?,?,?,?)',
+                    (transformer, fid, 'Synthetic state', 'Synthetic DISCOM',
+                     'Illustrative substation', 'Example transformer subset'))
+        homes = con.execute('SELECT id,base_kw FROM home WHERE feeder_id=? ORDER BY id LIMIT 60', (fid,)).fetchall()
+        base = sum(h['base_kw'] for h in homes)
+        for phase, fraction in zip(('A','B','C'), (.45,.30,.25)):
+            con.execute('INSERT INTO network_phase VALUES(?,?,?,?)',
+                        (transformer, phase, base*fraction, base/3))
+        for i, home in enumerate(homes):
+            if i % 10:
+                shares = {('A','B','C')[i % 3]: 1.0}
+                con.execute('INSERT INTO network_mapping VALUES(?,?,?,?)',
+                            (home['id'], transformer, 1, json.dumps(shares)))
 
 def digest(row):
     payload = {k:row[k] for k in RECEIPT_FIELDS if k != 'receipt_hash'}

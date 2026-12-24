@@ -368,7 +368,7 @@ function PhaseScenario({ feederId }: { feederId: string }) {
   }, [feederId]);
   return <section className="panel block phase-scenario" data-tour="phase-scenario">
     <h2>Explore a transformer phase [SIM]</h2>
-    <p>This separate example uses {network?.sample_homes ?? 'a sample of'} synthetic homes on an illustrative transformer. A phase is one part of a three-phase supply. A shortage on one phase needs relief on that same phase.</p>
+    <p>This separate example uses saved synthetic inputs for {network?.sample_homes ?? 'a sample of'} synthetic homes on an illustrative transformer. A phase is one part of a three-phase supply. A shortage on one phase needs relief on that same phase.</p>
     {failed ? <p>Phase scenario unavailable. Check the API connection.</p> : !network ? <p>Loading scenario…</p> :
       <><p>{network.hierarchy.state} · {network.hierarchy.discom} · {network.hierarchy.substation} · {feederId} · {network.hierarchy.transformer}</p>
       <div className="table-wrap"><table><thead><tr><th>Phase</th><th>Load</th><th>Limit</th><th>Shortage</th><th>Mapped backed load</th><th>Uncovered estimate</th></tr></thead>

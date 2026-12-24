@@ -253,17 +253,19 @@ def network_scenario(feeder_id: str):
         feeder = con.execute('SELECT * FROM feeder WHERE id=?', (feeder_id,)).fetchone()
         if feeder is None:
             raise HTTPException(404, 'Unknown feeder')
-        homes = c.households(con, feeder_id)
-        # One synthetic transformer subset and illustrative phase shares.
-        sample = homes[:min(60, len(homes))]
-        mappings = {h['id']: {'verified': True, 'shares': {('A','B','C')[i % 3]: 1.0}}
-                    for i, h in enumerate(sample) if i % 10 != 0}
-        base = sum(h['base_kw'] for h in sample)
-        loads = dict(zip(('A','B','C'), (base*.45, base*.30, base*.25)))
-        limits = {p: base/3 for p in ('A','B','C')}
+        node = con.execute('SELECT * FROM network_transformer WHERE feeder_id=?', (feeder_id,)).fetchone()
+        if not node:
+            raise HTTPException(404, 'No synthetic transformer scenario')
+        sample = [dict(row) for row in con.execute(
+            'SELECT * FROM home WHERE feeder_id=? ORDER BY id LIMIT 60', (feeder_id,))]
+        rows = con.execute('SELECT * FROM network_mapping WHERE transformer_id=?', (node['id'],)).fetchall()
+        mappings = {row['home_id']: {'verified': bool(row['verified']), 'shares': json.loads(row['shares_json'])}
+                    for row in rows}
+        phases = con.execute('SELECT * FROM network_phase WHERE transformer_id=?', (node['id'],)).fetchall()
+        loads = {row['phase']: row['load_kw'] for row in phases}
+        limits = {row['phase']: row['limit_kw'] for row in phases}
         return {'label':'[SIM]', 'feeder_id':feeder_id,
-                'hierarchy': {'state':'Synthetic state', 'discom':'Synthetic DISCOM',
-                              'substation':'Illustrative substation',
-                              'transformer':'Example transformer subset'},
+                'hierarchy': {'state':node['state_name'], 'discom':node['discom_name'],
+                              'substation':node['substation_name'], 'transformer':node['label']},
                 'sample_homes':len(sample),
                 **phase_scenario(sample, loads, limits, mappings)}
