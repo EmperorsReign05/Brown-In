@@ -22,3 +22,21 @@ def test_charging_policies_conserve_energy_and_respect_headroom():
     assert policies['feeder_aware']['grid_kwh'] == pytest.approx(.5)
     assert policies['feeder_aware']['overload_minutes'] == 0
     assert policies['immediate']['overload_minutes'] == 60
+
+def test_phase_charging_respects_all_phase_headrooms_and_conserves_energy():
+    from rebound import compare_phase_charging, CHARGE_EFFICIENCY
+    homes=[{'kwh':.85, 'backed_kw':2, 'shares':{'A':.5,'B':.5}},
+           {'kwh':.85, 'backed_kw':2, 'shares':{'C':1}}]
+    inputs={'A':{'load_kw':12,'limit_kw':10},
+            'B':{'load_kw':5,'limit_kw':10},
+            'C':{'load_kw':5,'limit_kw':10}}
+    result=compare_phase_charging(homes,inputs)
+    for name,row in result['policies'].items():
+        assert row['grid_kwh'] * CHARGE_EFFICIENCY + row['remaining_kwh'] == pytest.approx(2)
+    first=result['curve'][0]
+    assert first['feeder_aware']['A'] == pytest.approx(12)
+    assert first['feeder_aware']['B'] == pytest.approx(5)
+    assert result['policies']['feeder_aware']['overload_minutes'] > 0
+    for point in result['curve']:
+        for phase in ('A','B','C'):
+            assert point['feeder_aware'][phase] <= max(point['baseline_phases_kw'][phase],point['limits_kw'][phase])+1e-9

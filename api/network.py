@@ -64,7 +64,10 @@ def capture_event_network(con, feeder_id):
             continue
         if row['verified'] and isinstance(shares, dict) and valid_mapping(shares):
             mappings[str(row['home_id'])] = shares
-    return {'transformer_id': node['id'], 'transformer_label': node['label'], 'mappings': mappings}
+    phases = {row['phase']: {'load_kw':row['load_kw'], 'limit_kw':row['limit_kw']}
+              for row in con.execute('SELECT * FROM network_phase WHERE transformer_id=?',(node['id'],))}
+    return {'transformer_id': node['id'], 'transformer_label': node['label'], 'mappings': mappings,
+            'phase_inputs': phases}
 
 
 def event_phase_estimate(dispatches, network):

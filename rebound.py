@@ -54,3 +54,51 @@ def charge_interval(remaining, caps, policy, slot, base, limit_kw):
     for i, kw in enumerate(requests):
         remaining[i] = max(0.0, remaining[i] - kw * scale * 0.25 * CHARGE_EFFICIENCY)
     return draw
+
+
+def phase_charge_interval(remaining, caps, shares, policy, slot, baseline, limits):
+    """Allocate charging against every synthetic phase's spare capacity."""
+    phases = ('A','B','C')
+    requests = [min(cap, debt / (.25 * CHARGE_EFFICIENCY))
+                if policy != 'staggered' or slot >= i % 4 else 0.0
+                for i, (debt, cap) in enumerate(zip(remaining, caps))]
+    requested = {p: sum(kw * share.get(p, 0) for kw, share in zip(requests, shares)) for p in phases}
+    scale = 1.0
+    if policy == 'feeder_aware':
+        for p in phases:
+            if requested[p] > 0:
+                scale = min(scale, max(0.0, limits[p] - baseline[p]) / requested[p])
+    for i, kw in enumerate(requests):
+        remaining[i] = max(0.0, remaining[i] - kw * scale * .25 * CHARGE_EFFICIENCY)
+    return {p: requested[p] * scale for p in phases}
+
+
+def compare_phase_charging(homes, phase_inputs):
+    """Compare charging on three phases. Charger shares are assumed, not measured."""
+    phases=('A','B','C')
+    limits={p:phase_inputs[p]['limit_kw'] for p in phases}
+    baseline=[{p: phase_inputs[p]['load_kw'] +
+               (.9*limits[p]-phase_inputs[p]['load_kw'])*min(slot,4)/4
+               for p in phases} for slot in range(16)]
+    debts=[h['kwh']/DISCHARGE_EFFICIENCY for h in homes]
+    caps=[h['backed_kw'] for h in homes]
+    shares=[h['shares'] for h in homes]
+    result={'kind':'phase', 'battery_debt_kwh':sum(debts),
+            'grid_required_kwh':sum(debts)/CHARGE_EFFICIENCY,
+            'limits_kw':limits, 'policies':{}, 'curve':[]}
+    for policy in ('immediate','staggered','feeder_aware'):
+        remaining=debts.copy(); grid=0.0; overloaded=0; peaks={p:0.0 for p in phases}
+        for slot,base in enumerate(baseline):
+            draws=phase_charge_interval(remaining,caps,shares,policy,slot,base,limits)
+            grid+=sum(draws.values())*.25
+            totals={p:base[p]+draws[p] for p in phases}
+            for p in phases:
+                peaks[p]=max(peaks[p],totals[p])
+            overloaded+=15 if any(totals[p]>limits[p]+1e-9 for p in phases) else 0
+            if policy=='immediate':
+                result['curve'].append({'minute':slot*15, 'baseline_phases_kw':base,
+                                        'limits_kw':limits})
+            result['curve'][slot][policy]=totals
+        result['policies'][policy]={'grid_kwh':grid, 'remaining_kwh':sum(remaining),
+                                    'phase_peaks_kw':peaks,'overload_minutes':overloaded}
+    return result

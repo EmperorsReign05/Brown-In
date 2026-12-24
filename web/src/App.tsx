@@ -199,13 +199,13 @@ export default function App() {
               <label>Scenario for next event <select disabled={busy || active} value={scenario} onChange={e => setScenario(e.target.value)}>
                 <option value="sunny">10:00 IST shortage, sunny recovery</option><option value="cloudy">10:00 IST shortage, cloudy recovery</option><option value="">Continue at feeder clock</option>
               </select></label>
-              {targetPhase && <p>This user-set synthetic shortage targets the example transformer's phase {targetPhase}. Recovery charging is unavailable for phase events.</p>}
+              {targetPhase && <p>This user-set synthetic shortage targets the example transformer's phase {targetPhase}. Phase recharge uses assumed charger connections.</p>}
               </div>
               {state?.solar_scenario && <p>Current event started at 10:00 IST. Assumed grid surplus: {state.solar_scenario === 'sunny' ? '12:00 to 14:00 IST' : 'none on this cloudy day'}.</p>}
               <div className="actions"><button data-tour="create" className={!active && state?.status !== 'proposed' ? 'primary' : ''} disabled={busy || active || (!!targetPhase && (!Number.isFinite(Number(phaseShortage)) || Number(phaseShortage) <= 0 || Number(phaseShortage) > 10000))} onClick={create}>Create / Propose Event</button><button data-tour="approve" className={state?.status === 'proposed' && proposal?.recommended_action === 'dispatch' ? 'primary' : ''} disabled={busy || !proposal || state?.status !== 'proposed' || proposal.recommended_action !== 'dispatch'} onClick={() => eventAction('approve')}>Approve Event</button><button data-tour="step" className={active ? 'primary' : ''} disabled={busy || !active} onClick={() => eventAction('step')}>Step +15 min</button><button data-tour="close" disabled={busy || !active} onClick={() => eventAction('close')}>Close Event</button><button className="danger" disabled={busy || !state || !['proposed', 'approved', 'running'].includes(state.status)} onClick={() => eventAction('abort')}>Emergency Abort</button></div>
             </section>
           </div>
-          {state?.target_phase && <p className="message">[SIM] Phase {state.target_phase} is the target. Phase power is estimated from simulated mappings. Household energy includes all backed phases. Recharge and the feeder-only comparison are not modelled for this event.</p>}
+          {state?.target_phase && <p className="message">[SIM] Phase {state.target_phase} is the target. Phase power is estimated from simulated mappings. Household energy includes all backed phases. Recharge is a separate phase-aware projection. The feeder-only comparison is unavailable for this event.</p>}
           <section data-tour="delivery" className="panel block">
             <h2>Event delivery [SIM]</h2>
             <p>Each completed 15-minute interval counts toward the 60-minute request. Recharge is tracked separately.</p>
@@ -225,7 +225,7 @@ export default function App() {
             {state?.rebound && <section className="panel recovery-panel"><Recovery model={state.rebound} /></section>}
           </div>
           {state?.rebound?.policies && <OutageComparison key={eventId} recovery={state.applied_recovery} busy={busy}
-              relief={state.delivery?.covered_minutes} apply={(policy, slots) => act(async () => {
+              phaseAware={state.rebound.kind === 'phase'} relief={state.delivery?.covered_minutes} apply={(policy, slots) => act(async () => {
                 await api(`/events/${eventId}/recover`, {policy, slots, start_slot:state.applied_recovery?.slots ?? 0});
                 setProof(null);
               }, 'Recovery saved. The next event starts with these battery levels.').then(ok => { if (ok) advance('[data-tour="apply-charge"]'); })} />}
@@ -294,6 +294,14 @@ const chargingPolicies = [
 
 function Recovery({ model }: { model: Data }) {
   if (!model.policies) return <section data-tour="recovery"><h3>Archived recharge estimate [SIM]</h3><ReboundChart points={model.curve} /></section>;
+  if (model.kind === 'phase') return <section data-tour="recovery">
+    <h3>Compare recharge by phase [SIM]</h3>
+    <p>Batteries need {number(model.battery_debt_kwh,2)} kWh. Replacing it would require {number(model.grid_required_kwh,2)} kWh from the grid at the assumed efficiency.</p>
+    <p>Immediate starts all chargers together. Staggered starts four groups 15 minutes apart. Phase-aware charging shares available capacity on all three phases. The model assumes each charger's phase shares match the home's backed load.</p>
+    <div className="table-wrap"><table><thead><tr><th>Policy</th><th>Peak A</th><th>Peak B</th><th>Peak C</th><th>Any phase above limit</th><th>Grid energy</th><th>Battery still owed</th></tr></thead>
+      <tbody>{chargingPolicies.map(([key,label]) => { const row=model.policies[key]; return <tr key={key}><th>{key === 'feeder_aware' ? 'Phase-aware' : label}</th>{['A','B','C'].map(p => <td key={p}>{number(row.phase_peaks_kw[p])} kW</td>)}<td>{row.overload_minutes} min</td><td>{number(row.grid_kwh,2)} kWh</td><td>{number(row.remaining_kwh,2)} kWh</td></tr>})}</tbody></table></div>
+    <p>Four-hour projection in 15-minute steps. Limits are A {number(model.limits_kw.A)}, B {number(model.limits_kw.B)}, C {number(model.limits_kw.C)} kW. Assumed background load moves from the saved phase load to 90% of each limit over an hour. A phase may already exceed its limit before charging. This is a simulation, not electrical protection or measured charger behaviour.</p>
+  </section>;
   return <section data-tour="recovery">
     <h3>Compare battery recharge [SIM]</h3>
     <p>After reconnection, batteries need {number(model.battery_debt_kwh, 2)} kWh to replace what they used.
@@ -318,8 +326,8 @@ function Recovery({ model }: { model: Data }) {
   </section>;
 }
 
-function OutageComparison({ recovery, busy, apply, relief }: {
-  recovery?: Data; busy: boolean; relief?: number; apply: (policy: string, slots: number) => void;
+function OutageComparison({ recovery, busy, apply, relief, phaseAware }: {
+  recovery?: Data; busy: boolean; relief?: number; phaseAware?: boolean; apply: (policy: string, slots: number) => void;
 }) {
   const [choice, setChoice] = useState('feeder_aware');
   const [duration, setDuration] = useState(8);
@@ -331,7 +339,7 @@ function OutageComparison({ recovery, busy, apply, relief }: {
   return <section className="panel block outage-panel"><h2>If the power fails again</h2>
     <p>Choose how to recharge after the first event. Advancing time saves each battery level for the next event on this feeder.</p>
     <label>Charging policy <select disabled={busy || elapsed > 0} value={recovery?.policy ?? choice} onChange={e => setChoice(e.target.value)}>
-      {chargingPolicies.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+      {chargingPolicies.map(([key,label]) => <option key={key} value={key}>{phaseAware && key === 'feeder_aware' ? 'Phase-aware' : label}</option>)}</select></label>
     {elapsed < 16 && <label> Advance by <select disabled={busy} value={slots} onChange={e => setDuration(Number(e.target.value))}>
       {[...new Set([1,4,8,16].map(n => Math.min(n,16-elapsed)))].map(n => <option key={n} value={n}>{n*15} min</option>)}</select></label>}
     <button data-tour="apply-charge" disabled={busy || elapsed === 16} onClick={() => apply(recovery?.policy ?? choice,slots)}>Apply recharge</button>

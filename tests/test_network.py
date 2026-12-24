@@ -104,8 +104,9 @@ def test_phase_event_targets_correct_mapped_homes_and_replays(client):
         assert all(mapping[str(d['home_id'])].get('A',0)>0 for d in dispatched)
     client.post(f'/events/{eid}/step').raise_for_status()
     closed = client.post(f'/events/{eid}/close').json()
-    assert closed['rebound'] is None
-    assert client.post(f'/events/{eid}/recover',json={'policy':'immediate','start_slot':0,'slots':1}).status_code == 409
+    assert closed['rebound']['kind'] == 'phase'
+    recovery = client.post(f'/events/{eid}/recover',json={'policy':'feeder_aware','start_slot':0,'slots':4})
+    assert recovery.status_code == 200
     assert client.post(f'/events/{eid}/verify-replay').json()['matched']
 
 def test_phase_event_refuses_when_phase_mapping_is_unknown(client):
