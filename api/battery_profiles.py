@@ -11,7 +11,7 @@ PROFILES = {
 
 
 def compare_profile(profile, capacity_kwh, soc, reserve, uncertainty, backed_kw,
-                    usable_fraction, temperature_factor, duration_hours):
+                    usable_fraction, temperature_factor, duration_hours, wear_cost_per_kwh=None):
     """Conservative comparison with user-specified capacity factors."""
     common = {'label':'[SIM]', 'profile':profile}
     profile = PROFILES.get(profile)
@@ -25,6 +25,9 @@ def compare_profile(profile, capacity_kwh, soc, reserve, uncertainty, backed_kw,
     runtime = delivered / backed_kw * 60 if backed_kw else None
     power_ok = backed_kw <= profile['max_discharge_kw']
     eligible = power_ok and usable > 0 and delivered + 1e-12 >= backed_kw*duration_hours
+    battery_used = backed_kw*duration_hours/profile['discharge_efficiency'] if eligible else None
+    wear_cost = (battery_used*wear_cost_per_kwh
+                 if battery_used is not None and wear_cost_per_kwh is not None else None)
     return {**common, **profile, 'status':'estimated', 'effective_capacity_kwh':effective,
             'lower_soc':lower_soc, 'available_battery_kwh':usable,
             'available_load_kwh':delivered, 'backup_minutes':runtime,
@@ -33,5 +36,6 @@ def compare_profile(profile, capacity_kwh, soc, reserve, uncertainty, backed_kw,
                       'Insufficient energy above the assumed reserve.' if not eligible else
                       'Estimated energy and power cover the requested duration.'),
             'requested_load_kwh':backed_kw*duration_hours,
+            'battery_energy_requested_kwh':battery_used, 'assumed_wear_cost':wear_cost,
             'grid_recharge_kwh':(backed_kw*duration_hours / profile['discharge_efficiency'] /
                                  profile['charge_efficiency']) if eligible else None}

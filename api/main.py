@@ -45,6 +45,7 @@ class BatteryComparison(BaseModel):
     usable_fraction: float = Field(default=.8, gt=0, le=1, allow_inf_nan=False)
     temperature_factor: float = Field(default=1, gt=0, le=1, allow_inf_nan=False)
     duration_hours: float = Field(default=1, gt=0, le=24, allow_inf_nan=False)
+    wear_cost_per_kwh: float | None = Field(default=None, ge=0, le=10000, allow_inf_nan=False)
 
 @app.post('/battery/compare')
 def battery_comparison(payload: BatteryComparison):

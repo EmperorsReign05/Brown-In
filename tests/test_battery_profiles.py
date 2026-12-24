@@ -57,3 +57,18 @@ def test_existing_unknown_metadata_is_not_filled_on_reinitialization(client):
     with ledger.connect() as con:
         row=con.execute('SELECT battery_type,battery_age_months FROM home WHERE id=1').fetchone()
     assert row['battery_type'] is None and row['battery_age_months'] is None
+
+def test_uncertainty_and_explicit_wear_cost(client):
+    base={'profile':'lead_acid','uncertainty':.03}
+    certain=client.post('/battery/compare',json=base).json()
+    uncertain=client.post('/battery/compare',json={**base,'uncertainty':.15}).json()
+    assert uncertain['backup_minutes'] < certain['backup_minutes']
+    assert certain['assumed_wear_cost'] is None
+    priced=client.post('/battery/compare',json={**base,'wear_cost_per_kwh':5}).json()
+    assert priced['battery_energy_requested_kwh'] == pytest.approx(.2/.8)
+    assert priced['assumed_wear_cost'] == pytest.approx(1.25)
+    no_event=client.post('/battery/compare',json={**base,'wear_cost_per_kwh':5,'soc':.31}).json()
+    assert not no_event['eligible'] and no_event['assumed_wear_cost'] is None
+    unknown=client.post('/battery/compare',json={'profile':'unknown','wear_cost_per_kwh':5}).json()
+    assert unknown['status']=='unknown' and 'assumed_wear_cost' not in unknown
+    assert client.post('/battery/compare',json={**base,'wear_cost_per_kwh':-1}).status_code==422

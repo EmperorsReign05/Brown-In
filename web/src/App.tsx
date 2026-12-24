@@ -406,11 +406,14 @@ function BatteryProfileLab({ home }: { home?: Data }) {
   const [source, setSource] = useState('example');
   const [health, setHealth] = useState('0.8');
   const [temperature, setTemperature] = useState('1');
+  const [uncertainty, setUncertainty] = useState('0.07');
+  const [wear, setWear] = useState('');
+  const [comparison, setComparison] = useState<Data[]>([]);
   const [result, setResult] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let current = true;
-    setResult(null); setFailed(false);
+    setResult(null); setComparison([]); setFailed(false);
     if (source === 'household' && !home) {
       return () => { current = false; };
     }
@@ -424,11 +427,17 @@ function BatteryProfileLab({ home }: { home?: Data }) {
       ? {profile: hasInputs ? homeProfile : 'unknown',
          ...(hasInputs ? {capacity_kwh:home.battery_nameplate_kwh, soc:home.soc_est, backed_kw:home.backed_kw} : {})}
       : {profile};
-    api('/battery/compare', {...inputs, usable_fraction:Number(health), temperature_factor:Number(temperature)})
-      .then(data => { if (current) setResult(data); })
+    const assumptions = {usable_fraction:Number(health), temperature_factor:Number(temperature),
+      uncertainty:Number(uncertainty), wear_cost_per_kwh:wear === '' ? null : Number(wear)};
+    const request = api('/battery/compare', {...inputs, ...assumptions});
+    const comparisonRequest = source === 'example'
+      ? Promise.all(['lead_acid','lithium_ion'].map(kind => api('/battery/compare', {profile:kind, ...assumptions})))
+      : Promise.resolve([]);
+    Promise.all([request, comparisonRequest])
+      .then(([data, rows]) => { if (current) { setResult(data); setComparison(rows); } })
       .catch(() => { if (current) setFailed(true); });
     return () => { current = false; };
-  }, [source, profile, health, temperature, home?.id, home?.battery_type,
+  }, [source, profile, health, temperature, uncertainty, wear, home?.id, home?.battery_type,
       home?.battery_nameplate_kwh, home?.soc_est, home?.backed_kw]);
   return <section className="panel block battery-lab" data-tour="battery-lab">
     <h2>Explore battery differences [SIM]</h2>
@@ -446,9 +455,15 @@ function BatteryProfileLab({ home }: { home?: Data }) {
       <label>Temperature capacity factor<select value={temperature} onChange={e => setTemperature(e.target.value)}>
         <option value="1">100% assumed available</option><option value="0.8">80% assumed available</option><option value="0.6">60% assumed available</option>
       </select></label>
+      <label>Charge uncertainty<select value={uncertainty} onChange={e => setUncertainty(e.target.value)}>
+        <option value="0.03">3 percentage points</option><option value="0.07">7 percentage points</option><option value="0.15">15 percentage points</option>
+      </select></label>
+      <label>Assumed wear cost<select value={wear} onChange={e => setWear(e.target.value)}>
+        <option value="">Not estimated</option><option value="0">₹0 / battery kWh</option><option value="1">₹1 / battery kWh</option><option value="5">₹5 / battery kWh</option><option value="10">₹10 / battery kWh</option>
+      </select></label>
     </div>
     {source === 'household' ? <p>{home ? <>Selected home {home.id}: {home.battery_type === 'lead_acid' ? 'lead-acid' : home.battery_type === 'lithium_ion' ? 'lithium-ion' : 'battery type unknown'}; {home.battery_age_months == null ? 'age unknown' : `synthetic age ${home.battery_age_months} months`}. Its synthetic rated capacity, estimated charge and backed load are used when available.</> : 'Select a home in the table above to compare its battery.'} The age shown does not calculate battery health.</p> : <p>Example inputs: 2 kWh rated capacity, 80% estimated charge and a 0.2 kW backed load.</p>}
-    <p>Both comparisons assume 7 percentage points of uncertainty, a 30% reserve and a one-hour request. Capacity and temperature factors are user-chosen assumptions, not calculated from age or a temperature reading.</p>
+    <p>Both comparisons use the selected uncertainty, a 30% reserve and a one-hour request. Capacity and temperature factors are user-chosen assumptions, not calculated from age or a temperature reading.</p>
     {source === 'household' && !home ? null : failed ? <p role="status">Battery comparison unavailable. Check the API connection.</p> : !result ? <p role="status">Calculating comparison…</p> : result.status === 'unknown' ?
       <p role="status"><b>Cannot estimate.</b> Battery type or required input is unknown, so this comparison cannot estimate eligibility.</p> :
       <div className="battery-result" role="status"><p><b>{result.eligible ? 'Example passes' : 'Example does not pass'} the one-hour check.</b> {result.reason}</p>
@@ -458,7 +473,12 @@ function BatteryProfileLab({ home }: { home?: Data }) {
         <div><dt>Discharge / charge efficiency</dt><dd>{number(result.discharge_efficiency*100,0)}% / {number(result.charge_efficiency*100,0)}%</dd></div>
         <div><dt>Assumed discharge / charge limit</dt><dd>{number(result.max_discharge_kw,1)} / {number(result.max_charge_kw,1)} kW</dd></div>
         <div><dt>Grid energy to replace one-hour use</dt><dd>{result.grid_recharge_kwh == null ? 'Not estimated' : `${number(result.grid_recharge_kwh,2)} kWh`}</dd></div>
+        <div><dt>Assumed wear cost for one hour</dt><dd>{result.assumed_wear_cost == null ? 'Not estimated' : `₹${number(result.assumed_wear_cost,2)}`}</dd></div>
       </dl></div>}
+    {source === 'example' && comparison.length > 0 && <div className="table-wrap"><h3>Same example across profiles</h3><table><thead><tr><th>Assumed profile</th><th>One-hour check</th><th>Backup above reserve</th><th>Grid recharge energy</th><th>Assumed wear cost</th></tr></thead><tbody>
+      {comparison.map(row => <tr key={row.profile}><th>{row.label}</th><td>{row.eligible ? 'Pass' : 'Does not pass'}</td><td>{number(row.backup_minutes,0)} min</td><td>{row.grid_recharge_kwh == null ? 'Not estimated' : `${number(row.grid_recharge_kwh,2)} kWh`}</td><td>{row.assumed_wear_cost == null ? 'Not estimated' : `₹${number(row.assumed_wear_cost,2)}`}</td></tr>)}
+    </tbody></table></div>}
+    <p>The wear cost is the selected hypothetical rate multiplied by battery energy removed for the one-hour request. It excludes electricity, installation and other costs and is not a prediction of battery life or a payment. No wear cost is estimated if no rate is chosen or the request fails.</p>
     <p>Backup is a constant-load estimate. Real charge, temperature, ageing, inverter limits and battery wear require equipment-specific data. The live controller still uses its existing common assumptions.</p>
   </section>;
 }
