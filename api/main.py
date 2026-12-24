@@ -245,3 +245,25 @@ def sim_run(payload:dict):
 
 LEGAL_TRANSITIONS=c.LEGAL
 def legal(current,nxt): return nxt in c.LEGAL.get(current,set())
+
+@app.get('/feeders/{feeder_id}/network')
+def network_scenario(feeder_id: str):
+    from api.network import phase_scenario
+    with ledger.connect() as con:
+        feeder = con.execute('SELECT * FROM feeder WHERE id=?', (feeder_id,)).fetchone()
+        if feeder is None:
+            raise HTTPException(404, 'Unknown feeder')
+        homes = c.households(con, feeder_id)
+        # One synthetic transformer subset and illustrative phase shares.
+        sample = homes[:min(60, len(homes))]
+        mappings = {h['id']: {'verified': True, 'shares': {('A','B','C')[i % 3]: 1.0}}
+                    for i, h in enumerate(sample) if i % 10 != 0}
+        base = sum(h['base_kw'] for h in sample)
+        loads = dict(zip(('A','B','C'), (base*.45, base*.30, base*.25)))
+        limits = {p: base/3 for p in ('A','B','C')}
+        return {'label':'[SIM]', 'feeder_id':feeder_id,
+                'hierarchy': {'state':'Synthetic state', 'discom':'Synthetic DISCOM',
+                              'substation':'Illustrative substation',
+                              'transformer':'Example transformer subset'},
+                'sample_homes':len(sample),
+                **phase_scenario(sample, loads, limits, mappings)}

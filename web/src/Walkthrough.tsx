@@ -4,7 +4,7 @@ import './Walkthrough.css';
 
 export const stops = [
   ['Operations', '.summary-cards', 'Read the shortage', 'The shared line is short of power. Reduction needed is the gap. Safely available estimates what eligible homes can provide. Confirmed now is the simulated power actually switched to batteries.'],
-  ['Operations', '.feeder-panel', 'Find the shared line', 'A feeder is a shared electricity line. F-12 is the demonstration neighbourhood. F-08 shows a shortage that this model considers unsafe to cover.'],
+  ['Operations', '.feeder-panel', 'Find the shared line', 'A feeder is a shared electricity line between substations and local transformers. The diagram above shows its place in the network. F-12 is the demonstration neighbourhood. Below, the separate transformer example compares a shortage and mapped backed load on each phase. It does not control the event.'],
   ['Operations', '[data-tour="create"]', 'Create a plan', 'Choose the sunny daytime scenario and click Create / Propose Event. BrownIn checks which homes have consented and have enough backup.'],
   ['Operations', '[data-tour="approve"]', 'Review the proposal', 'Read the proposed power and number of homes. Click Approve Event. Participating homes now run their backed appliances from their batteries in the simulation.'],
   ['Operations', '[data-tour="step"]', 'Run one interval', 'Click Step +15 min. Fifteen minutes pass in the simulation. Homes use battery energy and BrownIn records how much power they supplied.'],

@@ -181,6 +181,12 @@ export default function App() {
         {view === 'Operations' && <>
           <section className="summary-cards"><Metric label="Reduction needed" value={`${number(state?.deficit_kw ?? f.deficit_kw)} kW`} detail="Forecast shortage on the shared line" /><Metric label="Safely available" value={`${number(f.available_kw)} kW`} detail="Estimated from eligible homes" /><Metric label="Confirmed now" value={`${number(state?.relief_kw ?? 0)} kW`} detail="Simulated homes currently on battery" /><Metric label="Peak confirmed" value={`${number(peakRelief)} kW`} detail="Highest recorded event snapshot, not a duration guarantee" /></section>
           <div className="ops-grid">
+            <section className="panel network-context" aria-label="Where this feeder fits">
+              <div><h2>Where this feeder fits</h2><p>Electricity reaches homes through a distribution network. BrownIn explores decisions on the selected feeder.</p></div>
+              <ol className="network-path" aria-label="Simplified electricity supply path"><li>Generation</li><li>Transmission</li><li>Substation</li><li className="network-current">Feeder {selected}</li><li>Transformers</li><li>Homes</li></ol>
+              <p className="network-note">[SIM] This is a simplified supply path. The phase example below uses a synthetic transformer subset and does not control events. The DISCOM operates the local network; coordination and approval depend on the real system.</p>
+            </section>
+            <PhaseScenario feederId={selected} />
             <section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} aria-pressed={x.id === selected} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW shortfall</small></span><span className="feeder-event" data-status={x.event_status}>{x.event_status ? x.event_status.replaceAll('_', ' ') : 'No event'}</span></button>)}</section>
             <section className="panel event-controls"><h2>{eventId ? `Event ${eventId}` : 'Plan an event'}</h2><p className="event-status" data-status={state?.status}>{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Refuse unsafe dispatch' : 'Dispatch recommended'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible homes</p><p>{number(proposal.deficit_kw)} kW requested · {number(state?.relief_kw ?? 0)} kW confirmed now · {number(proposal.expected_relief_kw)} kW proposed</p></>}
               <label>Scenario for next event <select disabled={busy || active} value={scenario} onChange={e => setScenario(e.target.value)}>
@@ -347,5 +353,26 @@ function Alternatives({ delivery, target, rebound }: { delivery: Data; target: n
     {intervals.length ? <div className="table-wrap"><table><thead><tr><th>Response</th><th>Minutes fully covered</th><th>Unmet energy</th><th>Household battery energy</th><th>Recharge above limit</th></tr></thead>
       <tbody>{rows.map(row => <tr key={row.name}><th>{row.name}</th><td>{row.power.filter(kw => target > 0 && kw + 1e-9 >= target).length * 15} min</td><td>{number(row.power.reduce((sum, kw) => sum + Math.max(0, target - kw) * .25, 0),2)} kWh</td><td>{number(row.battery,2)} kWh</td><td>{row.name === 'BrownIn' ? rebound?.policies ? `${rebound.policies.feeder_aware.overload_minutes} min (feeder-aware projection)` : 'Close event to project' : '0 min assumed'}</td></tr>)}</tbody></table></div> : <p>Step the event to compare completed intervals.</p>}
     <p>Flexible load is an illustrative, fully available assumption. Delayed appliance energy and its later restart are excluded. BrownIn values are simulated delivery from this event; battery energy here is energy supplied to loads during the request.</p>
+  </section>;
+}
+
+function PhaseScenario({ feederId }: { feederId: string }) {
+  const [network, setNetwork] = useState<Data | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let current = true;
+    setNetwork(null); setFailed(false);
+    api(`/feeders/${feederId}/network`).then(result => { if (current) setNetwork(result); })
+      .catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [feederId]);
+  return <section className="panel block phase-scenario" data-tour="phase-scenario">
+    <h2>Explore a transformer phase [SIM]</h2>
+    <p>This separate example uses {network?.sample_homes ?? 'a sample of'} synthetic homes on an illustrative transformer. A phase is one part of a three-phase supply. A shortage on one phase needs relief on that same phase.</p>
+    {failed ? <p>Phase scenario unavailable. Check the API connection.</p> : !network ? <p>Loading scenario…</p> :
+      <><p>{network.hierarchy.state} · {network.hierarchy.discom} · {network.hierarchy.substation} · {feederId} · {network.hierarchy.transformer}</p>
+      <div className="table-wrap"><table><thead><tr><th>Phase</th><th>Load</th><th>Limit</th><th>Shortage</th><th>Mapped backed load</th><th>Uncovered estimate</th></tr></thead>
+      <tbody>{network.phases.map((p: Data) => <tr key={p.phase}><th>{p.phase}</th><td>{number(p.load_kw)} kW</td><td>{number(p.limit_kw)} kW</td><td>{number(p.shortage_kw)} kW</td><td>{number(p.mapped_backed_kw)} kW</td><td>{number(p.remaining_kw)} kW</td></tr>)}</tbody></table></div>
+      <p>{network.unknown_or_unverified_homes} homes have unknown or unverified phase mappings and are excluded. Backed load is an illustrative upper bound, not eligible or confirmed relief. This scenario does not affect event dispatch. Limits, loads and mappings are synthetic and do not model voltage or protection.</p></>}
   </section>;
 }

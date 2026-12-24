@@ -180,3 +180,12 @@ nav button,.sidebar-walkthrough{display:flex;align-items:center;gap:11px;white-s
 @media(prefers-reduced-motion:reduce){
   button:enabled:active{transform:none}
 }
+
+.network-context{padding:18px 20px;display:grid;gap:12px}
+.network-context h2{font-size:18px;margin:0 0 4px}
+.network-context p{font-size:12px;margin:0}
+.network-path{list-style:none;display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0;padding:0}
+.network-path li{font-size:12px;font-weight:600;background:#edf4ef;border:1px solid var(--line);border-radius:7px;padding:7px 10px}
+.network-path li:not(:last-child)::after{content:" →";color:#58816c}
+.network-path .network-current{background:#dcefe2;border-color:#72a787;color:#104c37}
+.network-context .network-note{font-size:11px}
