@@ -56,3 +56,5 @@
 - The utility-response what-if can adjust the requested shortage separately in each completed interval and optionally constrain upward response change per 15 minutes. It reuses recorded simulated delivery, floors the scenario request at zero, permits immediate downward response changes, and does not rerun household selection, alter the event, forecast demand or model physical ramp dynamics.
 
 - Transformer-phase events select a transformer belonging to the feeder and require valid inputs for all three phases. Assignments and phase mappings are frozen at event creation; a phase mapping attached to a different transformer is excluded. Synthetic verification flags cannot detect a plausible but incorrect real connection. Household-to-transformer assignments, phase shares, network parameters and charger phase connections require independent field verification.
+
+- The phase table distinguishes the theoretical mapped backed-load upper bound from currently eligible power, the independent trial plan and the residual after that plan. None is measured delivery; do not add independent phase plans.

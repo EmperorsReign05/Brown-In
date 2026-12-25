@@ -436,6 +436,11 @@ def evidence():
     verification=json.loads(checks.read_text()) if checks.exists() else {}
     from verification import source_fingerprint
     verification['source_matches']=verification.get('source_fingerprint')==source_fingerprint()
+    verification['deployment_commit']=os.getenv('RENDER_GIT_COMMIT') or None
+    import re
+    pytest_output=next((item.get('output','') for item in verification.get('checks',[]) if item.get('name')=='Full pytest suite'),'')
+    match=re.search(r'(\d+) passed',pytest_output)
+    verification['pytest_passed_count']=int(match.group(1)) if match else None
     return {'label':'[SIM]','counterfactual':counterfactual_results(),'limits':(path/'docs/limits.md').read_text(),'verification':verification,'scorecard':{'controller': 'GREEN' if verification.get('passed') and verification['source_matches'] else 'UNVERIFIED','physical_inverter':'RED / UNTESTED','shadow_mode':'RED / UNTESTED'}}
 @app.post('/sim/run')
 def sim_run(payload:dict):

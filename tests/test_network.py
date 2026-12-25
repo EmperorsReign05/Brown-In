@@ -257,3 +257,21 @@ def test_legacy_topology_upgrade_preserves_unknown_mappings(tmp_path):
     with ledger.connect(path) as con:
         assert con.execute('SELECT count(*) FROM home_transformer').fetchone()[0]==4
         assert con.execute('SELECT 1 FROM network_mapping WHERE home_id=1').fetchone() is None
+
+
+def test_phase_table_distinguishes_theoretical_power_and_eligible_residual():
+    from api.network import phase_scenario, phase_plan
+    homes=[{'id':1,'backed_kw':6.5,'turns':0},
+           {'id':2,'backed_kw':7.0,'turns':1}]
+    mappings={1:{'verified':True,'shares':{'A':1}},
+              2:{'verified':True,'shares':{'A':1}}}
+    scenario=phase_scenario(homes,{'A':44.6,'B':0,'C':0},
+                            {'A':33,'B':33,'C':33},mappings)['phases'][0]
+    plan=phase_plan(homes,[homes[0]],mappings,'A',scenario['shortage_kw'])
+    import pytest
+    assert scenario['shortage_kw']==pytest.approx(11.6)
+    assert scenario['mapped_backed_kw']==pytest.approx(13.5)
+    assert scenario['remaining_kw']==0  # Only the theoretical bound, not the trial residual.
+    assert plan['eligible_mapped_kw']==pytest.approx(6.5)
+    assert plan['planned_phase_kw']==pytest.approx(6.5)
+    assert plan['remaining_kw']==pytest.approx(5.1)
