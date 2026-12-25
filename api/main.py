@@ -534,6 +534,18 @@ def matched_month_result(scenario):
     return {**compare(scenario=scenario), 'source_fingerprint':source_fingerprint()}
 
 
+@lru_cache(maxsize=1)
+def cached_two_event_matrix():
+    from scenarios.two_event import scenario_matrix
+    from verification import source_fingerprint
+    return {**scenario_matrix(),'source_fingerprint':source_fingerprint()}
+
+
+@app.get('/evidence/two-event-matrix')
+def two_event_matrix():
+    return cached_two_event_matrix()
+
+
 @app.get('/evidence/two-event')
 def two_event_evidence(seed: int = 42, enrollment: float = .5, solar_drop_kw: float = 5):
     from scenarios.two_event import experiment
