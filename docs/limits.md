@@ -60,3 +60,5 @@
 - The phase table distinguishes the theoretical mapped backed-load upper bound from currently eligible power, the independent trial plan and the residual after that plan. None is measured delivery; do not add independent phase plans.
 
 - The public read-only fallback blocks state-changing API calls and does not give visitors separate interactive sessions. It may show a shared sample; use a freshly seeded isolated database before publication and run locally for an interactive event. This mode is not production authentication or an actuator security system.
+
+- The matched monthly comparison uses the same seeded household and event generation for each policy, with three seeds and a selectable synthetic scenario. The baseline assumes every event interval trips. Unserved kWh is modelled household load not served during tripped intervals; shortage minutes are modelled tripped time. SOC resets at each event; phase, renewable input, recharge and continuous multi-event readiness are not represented. Results are not field evidence.

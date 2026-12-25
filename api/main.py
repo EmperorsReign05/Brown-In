@@ -454,6 +454,17 @@ def credits():
 @lru_cache(maxsize=1)
 def counterfactual_results():
     return [{'policy':label,'turn_gini':r['gini'],'household_blackouts':r['blackouts']} for pol,label in (('brownin','BrownIn Full Policy'),('brownin_nofair','No Fairness'),('naive','Naive')) for r in [summ(run(pol,P(seed=42),trials=8))]]
+@lru_cache(maxsize=4)
+def matched_month_result(scenario):
+    from scenarios.matched_evidence import compare
+    return compare(scenario=scenario)
+
+
+@app.get('/evidence/matched-month')
+def matched_month(scenario: Literal['reference','low_participation','reduced_capacity','poor_communications']='reference'):
+    return matched_month_result(scenario)
+
+
 @app.get('/evidence')
 def evidence():
     path=Path(__file__).resolve().parents[1]
