@@ -534,6 +534,15 @@ def matched_month_result(scenario):
     return {**compare(scenario=scenario), 'source_fingerprint':source_fingerprint()}
 
 
+@app.get('/evidence/two-event')
+def two_event_evidence(seed: int = 42, enrollment: float = .5, solar_drop_kw: float = 5):
+    from scenarios.two_event import experiment
+    if not 0 <= seed <= 100000 or not np.isfinite(enrollment) or not 0 <= enrollment <= 1 or not np.isfinite(solar_drop_kw) or not 0 <= solar_drop_kw <= 100:
+        raise HTTPException(422,'Invalid synthetic scenario inputs')
+    from verification import source_fingerprint
+    return {**experiment(seed,enrollment,solar_drop_kw),'source_fingerprint':source_fingerprint()}
+
+
 @app.get('/evidence/matched-month')
 def matched_month(scenario: Literal['reference','low_participation','reduced_capacity','poor_communications']='reference'):
     return matched_month_result(scenario)
