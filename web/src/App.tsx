@@ -746,6 +746,13 @@ function UtilityResponse({ eventId, phase, intervalCount }: { eventId: string; p
 }
 
 
+function downloadMatchedCsv(result: Data, scenario: string) {
+  const columns=['seed','policy','events','unserved_kwh','shortage_minutes','shifted_kwh','reserve_violations','household_blackouts','turn_gini','max_turns'];
+  const text=[columns.join(','), ...result.runs.map((row: Data) => columns.map(key => String(row[key])).join(','))].join('\n');
+  const url=URL.createObjectURL(new Blob([text],{type:'text/csv;charset=utf-8'}));
+  const link=document.createElement('a');link.href=url;link.download=`matched-${scenario}.csv`;link.click();URL.revokeObjectURL(url);
+}
+
 function MatchedEvidence() {
   const [scenario, setScenario] = useState('reference');
   const [result, setResult] = useState<Data | null>(null);
@@ -759,9 +766,9 @@ function MatchedEvidence() {
   return <section className="panel block" data-tour="matched-evidence"><h2>Compare the same simulated months [SIM]</h2>
     <p>Three policies use the same three seeds, household samples and generated events. Choose a scenario and compare average outcomes over the three months.</p>
     <label>Scenario<select value={scenario} disabled={loading} onChange={e => {setScenario(e.target.value);setResult(null);}}><option value="reference">Reference</option><option value="low_participation">Low participation</option><option value="reduced_capacity">Reduced battery capacity</option><option value="poor_communications">Poor communications</option></select></label>
-    <div className="inline-actions"><button disabled={loading} onClick={run}>{loading ? 'Calculating…' : 'Run matched comparison'}</button><button disabled={!result} onClick={() => { if (result) download(result, `matched-${scenario}.json`); }}>Download inputs and results</button></div>
+    <div className="inline-actions"><button disabled={loading} onClick={run}>{loading ? 'Calculating…' : 'Run matched comparison'}</button><button disabled={!result} onClick={() => { if (result) download(result, `matched-${scenario}.json`); }}>Download inputs and results</button><button disabled={!result} onClick={() => { if (result) downloadMatchedCsv(result,scenario); }}>Download per-seed CSV</button></div>
     {error && <p role="alert">{error}</p>}
-    {result && <><div className="table-wrap"><table><thead><tr><th>Policy</th><th>Unserved energy</th><th>Shortage time</th><th>Battery energy to loads</th><th>Reserve violations</th><th>Participation Gini</th></tr></thead><tbody>{result.summaries.map((row: Data) => <tr key={row.policy}><th>{row.policy === 'baseline' ? 'No intervention' : row.policy === 'naive' ? 'Naive dispatch' : 'BrownIn policy'}</th><td>{number(row.mean_unserved_kwh,2)} kWh</td><td>{number(row.mean_shortage_minutes,0)} min</td><td>{number(row.mean_shifted_kwh,2)} kWh</td><td>{number(row.mean_reserve_violations,1)}</td><td>{number(row.mean_turn_gini,3)}</td></tr>)}</tbody></table></div><p>Seeds: {result.seeds.join(', ')}. The download includes each seed and policy result, parameters and definitions.</p></>}
+    {result && <><div className="table-wrap"><table><thead><tr><th>Policy</th><th>Unserved energy</th><th>Shortage time</th><th>Battery energy to loads</th><th>Reserve violations</th><th>Participation Gini</th></tr></thead><tbody>{result.summaries.map((row: Data) => <tr key={row.policy}><th>{row.policy === 'baseline' ? 'No intervention' : row.policy === 'naive' ? 'Naive dispatch' : 'BrownIn policy'}</th><td>{number(row.mean_unserved_kwh,2)} kWh</td><td>{number(row.mean_shortage_minutes,0)} min</td><td>{number(row.mean_shifted_kwh,2)} kWh</td><td>{number(row.mean_reserve_violations,1)}</td><td>{number(row.mean_turn_gini,3)}</td></tr>)}</tbody></table></div><p>Seeds: {result.seeds.join(', ')}. The JSON includes seeds, parameters, results and source fingerprint; the CSV contains per-seed results. Verify the JSON locally with the documented replay command.</p></>}
     <p>Unserved energy is the modelled household load not served during tripped intervals. Shortage time is modelled tripped time. The baseline assumes every event interval trips. Reserve violations count homes below the model reserve across events. Gini describes distribution of turns among enrolled non-medical homes.</p>
     <p>Important: this monthly model resets battery charge at every event. It does not model phase constraints, recharge, renewable input or real outages. The comparison is not measured reliability or proof of avoided outages.</p>
   </section>;

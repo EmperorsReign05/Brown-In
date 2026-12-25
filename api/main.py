@@ -457,7 +457,8 @@ def counterfactual_results():
 @lru_cache(maxsize=4)
 def matched_month_result(scenario):
     from scenarios.matched_evidence import compare
-    return compare(scenario=scenario)
+    from verification import source_fingerprint
+    return {**compare(scenario=scenario), 'source_fingerprint':source_fingerprint()}
 
 
 @app.get('/evidence/matched-month')

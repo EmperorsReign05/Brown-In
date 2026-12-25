@@ -108,3 +108,6 @@ The Operations scenario selector defaults to a 10:00 IST shortage. Sunny and clo
 
 
 The Render configuration enables `BROWNIN_PUBLIC_READ_ONLY=1` as a public demo fallback. It blocks state-changing API requests and labels the interface read-only; use a freshly seeded sample database. Local mode remains interactive when this variable is unset. The public fallback does not create isolated interactive sessions or provide production authentication.
+
+
+To independently recompute a downloaded matched monthly comparison, use the same project source and run `python -m scenarios.matched_evidence path/to/matched-reference.json`. The command checks the source fingerprint and recomputes the published scenario, seeds, inputs and results. It exits nonzero if they differ. The companion CSV is for inspection; it is not a replay package. This synthetic monthly comparison resets SOC per event.

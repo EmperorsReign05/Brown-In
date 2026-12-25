@@ -62,3 +62,5 @@
 - The public read-only fallback blocks state-changing API calls and does not give visitors separate interactive sessions. It may show a shared sample; use a freshly seeded isolated database before publication and run locally for an interactive event. This mode is not production authentication or an actuator security system.
 
 - The matched monthly comparison uses the same seeded household and event generation for each policy, with three seeds and a selectable synthetic scenario. The baseline assumes every event interval trips. Unserved kWh is modelled household load not served during tripped intervals; shortage minutes are modelled tripped time. SOC resets at each event; phase, renewable input, recharge and continuous multi-event readiness are not represented. Results are not field evidence.
+
+- Matched monthly JSON exports include the current source fingerprint and can be recomputed locally only with the matching source and published scenario configuration. A successful match reproduces a synthetic model; it does not validate assumptions, measured performance or continuous battery state. CSV exports contain per-seed rows and are not replay packages.

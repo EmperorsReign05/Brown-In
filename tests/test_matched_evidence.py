@@ -32,3 +32,29 @@ def test_matched_evidence_api_is_available_in_public_read_only_mode(client,monke
     assert result.status_code==200
     assert len(result.json()['runs'])==9
     assert client.get('/evidence/matched-month?scenario=invalid').status_code==422
+
+
+def test_downloaded_export_recomputes_and_detects_changes(client,tmp_path):
+    import copy
+    import json
+    import subprocess
+    import sys
+    from scenarios.matched_evidence import verify_export
+    original=client.get('/evidence/matched-month?scenario=low_participation').json()
+    assert verify_export(original)['matched']
+    path=tmp_path/'matched.json'
+    path.write_text(json.dumps(original),encoding='utf-8')
+    run=subprocess.run([sys.executable,'-m','scenarios.matched_evidence',str(path)],capture_output=True,text=True)
+    assert run.returncode==0,run.stdout+run.stderr
+    modified=copy.deepcopy(original)
+    modified['runs'][0]['unserved_kwh']+=1
+    assert verify_export(modified)['matched'] is False
+    modified=copy.deepcopy(original)
+    modified['source_fingerprint']='incorrect'
+    assert verify_export(modified)['source_matches'] is False
+    modified=copy.deepcopy(original)
+    modified['config']['n_homes']=1000000
+    with pytest.raises(ValueError): verify_export(modified)
+    modified=copy.deepcopy(original)
+    modified['seeds']=[42]
+    with pytest.raises(ValueError): verify_export(modified)

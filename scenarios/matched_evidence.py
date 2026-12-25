@@ -43,3 +43,46 @@ def compare(seeds=(42,1042,2042), scenario='reference', base=None):
                            'reserve_violations':'Count of active homes below the model reserve, summed across events.',
                            'turn_gini':'Gini of participation turns among enrolled non-medical homes; 0 means equal turns.',
                            'limits':'Synthetic monthly model resets SOC at each event. It does not model renewable input, phase constraints, recovery, continuous SOC, physical devices or measured reliability.'}}
+
+
+def verify_export(bundle):
+    """Recompute the published fixed-size scenario and compare every exported value."""
+    import json
+    from verification import source_fingerprint
+    if not isinstance(bundle,dict) or bundle.get('model_version') != VERSION:
+        raise ValueError('Unsupported matched comparison version')
+    scenario=bundle.get('scenario')
+    if scenario not in SCENARIOS or bundle.get('seeds') != [42,1042,2042]:
+        raise ValueError('Unsupported scenario or seed set')
+    config=json.loads(json.dumps(asdict(replace(P(),**SCENARIOS[scenario]))))
+    if bundle.get('config') != config:
+        raise ValueError('Export does not use the published scenario configuration')
+    current=source_fingerprint()
+    if bundle.get('source_fingerprint') != current:
+        return {'matched':False,'source_matches':False,'reason':'Source fingerprint differs; use the original tested source.'}
+    expected=json.loads(json.dumps(compare(scenario=scenario)))
+    actual={key:value for key,value in bundle.items() if key != 'source_fingerprint'}
+    if expected != actual:
+        return {'matched':False,'source_matches':True,'reason':'Recomputed inputs or results differ.'}
+    return {'matched':True,'source_matches':True,'reason':'Inputs and results reproduced.'}
+
+
+def main():
+    import argparse
+    import json
+    import sys
+    from pathlib import Path
+    parser=argparse.ArgumentParser(description='Recompute a BrownIn matched monthly export [SIM].')
+    parser.add_argument('file',type=Path)
+    args=parser.parse_args()
+    try:
+        report=verify_export(json.loads(args.file.read_text(encoding='utf-8')))
+    except (ValueError,TypeError,OSError) as error:
+        print(json.dumps({'matched':False,'reason':str(error)}))
+        return 1
+    print(json.dumps(report,indent=2))
+    return 0 if report['matched'] else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
