@@ -105,3 +105,6 @@ Use the downloaded filename. The command uses a temporary in-memory ledger and e
 After closing an event, use **If the power fails again** in Operations. Choose a charging policy and advance recovery by 15 minutes to four hours. Inspect a participating home's backup at its stated load and compare it with ordinary backup at the same 30% reserve. The next event on this feeder uses the saved charge levels. Replay also checks each recovery action and its household results.
 
 The Operations scenario selector defaults to a 10:00 IST shortage. Sunny and cloudy cases share load, batteries and policy assumptions. Only the assumed grid surplus signal changes. Sunny uses noon to 14:00 IST, while cloudy has no window. After recovery, inspect grid kWh inside and outside the window and battery kWh still owed. Choose **Continue at feeder clock** for back-to-back events. Moving to the next morning preserves the saved battery levels and simulates no additional charging during the gap.
+
+
+The Render configuration enables `BROWNIN_PUBLIC_READ_ONLY=1` as a public demo fallback. It blocks state-changing API requests and labels the interface read-only; use a freshly seeded sample database. Local mode remains interactive when this variable is unset. The public fallback does not create isolated interactive sessions or provide production authentication.

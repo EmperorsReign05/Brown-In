@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal
 from fastapi import Depends, Header, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 import ledger
 from ledger import init_db, SIM_EPOCH
@@ -21,6 +22,24 @@ from api import replay as evidence_replay
 
 app=FastAPI(title='BrownIn [SIM] API')
 init_db()
+
+def public_read_only():
+    return os.getenv('BROWNIN_PUBLIC_READ_ONLY','0') == '1'
+
+
+@app.middleware('http')
+async def public_demo_guard(request, call_next):
+    # This public mode is a read-only fallback, not authentication or isolation.
+    safe_post_paths={'/battery/compare','/battery/rooftop-comparison','/sim/run','/auth/demo'}
+    path=request.url.path
+    event_read_only=path.startswith('/events/') and path.rsplit('/',1)[-1] in (
+        'replay','verify-replay','renewable-comparison','utility-response')
+    if public_read_only() and request.method not in ('GET','HEAD','OPTIONS'):
+        if request.method != 'POST' or (path not in safe_post_paths and not event_read_only):
+            return JSONResponse(status_code=403,content={'detail':'Public demo is read-only. Run the local simulation to change events.'})
+    return await call_next(request)
+
+
 app.add_middleware(CORSMiddleware,allow_origins=os.getenv('ALLOWED_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(','),allow_methods=['GET','POST'],allow_headers=['Content-Type','Authorization','Idempotency-Key'])
 
 @contextmanager
@@ -108,7 +127,7 @@ def home_key(hid):
     except ValueError: raise HTTPException(404,'Unknown home')
 
 @app.get('/healthz')
-def healthz(): return {'ok':True}
+def healthz(): return {'ok':True, 'public_read_only':public_read_only()}
 @app.post('/auth/demo')
 def demo_login():
     if os.getenv('DEMO_MODE','1')!='1': raise HTTPException(404,'Demo login disabled')
@@ -217,6 +236,12 @@ def create_event(payload:EventCreate):
 
 @app.get('/events/{eid}/proposal')
 def proposal(eid:str):
+    if public_read_only():
+        with ledger.connect() as con:
+            e=c.row_event(con,eid)
+            if e['proposal_json']:
+                return json.loads(e['proposal_json'])|{'status':e['status']}
+            return c.proposal(con,e,False)
     with transaction() as con:
         e=c.row_event(con,eid)
         if e['status']=='draft':

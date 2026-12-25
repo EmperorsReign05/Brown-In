@@ -58,3 +58,5 @@
 - Transformer-phase events select a transformer belonging to the feeder and require valid inputs for all three phases. Assignments and phase mappings are frozen at event creation; a phase mapping attached to a different transformer is excluded. Synthetic verification flags cannot detect a plausible but incorrect real connection. Household-to-transformer assignments, phase shares, network parameters and charger phase connections require independent field verification.
 
 - The phase table distinguishes the theoretical mapped backed-load upper bound from currently eligible power, the independent trial plan and the residual after that plan. None is measured delivery; do not add independent phase plans.
+
+- The public read-only fallback blocks state-changing API calls and does not give visitors separate interactive sessions. It may show a shared sample; use a freshly seeded isolated database before publication and run locally for an interactive event. This mode is not production authentication or an actuator security system.

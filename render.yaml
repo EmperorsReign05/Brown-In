@@ -5,6 +5,8 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
     envVars:
+      - key: BROWNIN_PUBLIC_READ_ONLY
+        value: "1"
       - key: DEMO_MODE
         value: "1"
       - key: ALLOWED_ORIGINS
