@@ -34,6 +34,7 @@ class EventCreate(BaseModel):
     target_phase: Literal['A','B','C'] | None = None
     equipment_guard: bool = False
     profile_model: bool = False
+    max_active_kw: float | None = Field(default=None, gt=0, le=10000, allow_inf_nan=False)
     age_capacity_factor: float = Field(default=1, ge=.01, le=1, allow_inf_nan=False)
     temperature_capacity_factor: float = Field(default=1, ge=.01, le=1, allow_inf_nan=False)
     feeder_id:str='F-12'
@@ -153,6 +154,8 @@ def create_event(payload:EventCreate):
         else:
             deficit=payload.forecast_deficit_kw if payload.forecast_deficit_kw is not None else feeder['deficit_kw']
         cur=con.execute("INSERT INTO event(feeder_id,forecast_deficit_kw,status,seed,clock,start,uncertainty) VALUES(?,?,'draft',42,?,?,?)",(payload.feeder_id,deficit,clock,c.iso(clock),payload.uncertainty))
+        if payload.max_active_kw is not None:
+            con.execute('UPDATE event SET max_active_kw=? WHERE id=?',(payload.max_active_kw,cur.lastrowid))
         if payload.target_phase:
             con.execute('UPDATE event SET target_phase=? WHERE id=?', (payload.target_phase,cur.lastrowid))
         if not payload.profile_model and (payload.age_capacity_factor != 1 or payload.temperature_capacity_factor != 1):

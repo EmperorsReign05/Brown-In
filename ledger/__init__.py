@@ -49,7 +49,7 @@ def create_schema(con):
     ''')
     columns = {
         'home': {'soc_est':'REAL DEFAULT 0.9', 'soc_true':'REAL DEFAULT 0.9', 'turns':'INTEGER DEFAULT 0', 'skipped':'INTEGER DEFAULT 0', 'backed_kw':'REAL DEFAULT 0.2', 'last_telemetry_ts':'REAL', 'exclusion_reason':'TEXT', 'cap_kwh':'REAL DEFAULT 1.8', 'base_kw':'REAL DEFAULT 0.4', 'online':'INTEGER DEFAULT 1', 'reach':'REAL DEFAULT 1'},
-        'event': {'deadline_snapshot_json':'TEXT', 'profile_model':'INTEGER DEFAULT 0', 'battery_snapshot_json':'TEXT', 'equipment_guard':'INTEGER DEFAULT 0', 'equipment_snapshot_json':'TEXT', 'target_phase':'TEXT', 'network_snapshot_json':'TEXT', 'solar_scenario':'TEXT', 'recovery_json':'TEXT', 'seed':'INTEGER DEFAULT 42', 'step_index':'INTEGER DEFAULT 0', 'wave':'INTEGER DEFAULT 0', 'clock':'REAL', 'proposal_json':'TEXT', 'rebound_json':'TEXT', 'uncertainty':'REAL DEFAULT 0.07'},
+        'event': {'max_active_kw':'REAL', 'deadline_snapshot_json':'TEXT', 'profile_model':'INTEGER DEFAULT 0', 'battery_snapshot_json':'TEXT', 'equipment_guard':'INTEGER DEFAULT 0', 'equipment_snapshot_json':'TEXT', 'target_phase':'TEXT', 'network_snapshot_json':'TEXT', 'solar_scenario':'TEXT', 'recovery_json':'TEXT', 'seed':'INTEGER DEFAULT 42', 'step_index':'INTEGER DEFAULT 0', 'wave':'INTEGER DEFAULT 0', 'clock':'REAL', 'proposal_json':'TEXT', 'rebound_json':'TEXT', 'uncertainty':'REAL DEFAULT 0.07'},
         'home_equipment': {'recovery_deadline_minutes':'INTEGER'},
         'dispatch': {'status':"TEXT DEFAULT 'commanded'", 'soc_before':'REAL', 'kwh':'REAL DEFAULT 0', 'minutes':'REAL DEFAULT 0', 'confirmed_at':'REAL'},
         'receipt': {'home_id':'TEXT', 'credit':'REAL DEFAULT 0', 'prev_hash':'TEXT', 'receipt_hash':'TEXT'},
