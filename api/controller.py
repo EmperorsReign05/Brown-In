@@ -168,9 +168,14 @@ def select_event_base(homes,e,target,duration=1.0):
 
 def select_event(homes,e,target,duration=1.0,remaining_cap=None):
     selected,eligible,reasons,power=select_event_base(homes,e,target,duration)
-    if e.get('max_active_kw') is None:
+    limits=[]
+    if e.get('max_active_kw') is not None:
+        limits.append((e['max_active_kw'] if remaining_cap is None else max(0.0,remaining_cap),'EVENT_CAP'))
+    if e.get('max_wave_kw') is not None:
+        limits.append((e['max_wave_kw'],'WAVE_CAP'))
+    if not limits:
         return selected,eligible,reasons,power
-    budget=e['max_active_kw'] if remaining_cap is None else max(0.0,remaining_cap)
+    budget,limit_reason=min(limits,key=lambda item:item[0])
     mappings=json.loads(e.get('network_snapshot_json') or '{}').get('mappings',{})
     chosen=[]; total=0.0; target_power=0.0
     for home in sorted(eligible,key=lambda h:(h['turns'],h['id'])):
@@ -178,7 +183,7 @@ def select_event(homes,e,target,duration=1.0,remaining_cap=None):
             reasons[home['id']]='NOT_NEEDED'
             continue
         if total + home['backed_kw'] > budget + 1e-9:
-            reasons[home['id']]='EVENT_CAP'
+            reasons[home['id']]=limit_reason
             continue
         chosen.append(home); reasons.pop(home['id'],None)
         total+=home['backed_kw']
@@ -201,13 +206,13 @@ def proposal(con,e,store=True):
     counts=dict(Counter(reasons.values()))
     for code in ('MEDICAL_PROTECTED','HOUSEHOLD_SKIPPED','LOW_SOC_RESERVE','TURN_CAP_REACHED','STALE_TELEMETRY','NOT_NEEDED','NOT_ENROLLED'): counts.setdefault(code,0)
     safe=eligible_power(eligible,e)
-    cap_ok = e.get('max_active_kw') is None or power + 1e-9 >= e['forecast_deficit_kw']
+    cap_ok = (e.get('max_active_kw') is None and e.get('max_wave_kw') is None) or power + 1e-9 >= e['forecast_deficit_kw']
     action='dispatch' if safe>=e['forecast_deficit_kw'] and cap_ok and e['uncertainty']<=0.20 else 'refuse_unsafe'
     protected=sum(not h['enrolled'] for h in hs) if not e.get('target_phase') and action=='dispatch' and e['forecast_deficit_kw']>0 else 0
     result={'profile_model':bool(e.get('profile_model')), 'equipment_guard':bool(e.get('equipment_guard')), 'target_phase':e.get('target_phase'),'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'deficit_kw':e['forecast_deficit_kw'],'target_kw':e['forecast_deficit_kw']*1.1,'eligible_homes':len(eligible),'recruited_homes':len(selected),'homes':len(selected),'expected_relief_kw':power,'safely_eligible_kw':safe,'unbacked_neighbours_protected':protected,'recommended_action':action,'exclusions':counts,'checks':{'soc_lower_bound_ok':len(eligible),'turn_cap_ok':len(eligible),'medical_excluded':counts['MEDICAL_PROTECTED'],'skipped_excluded':counts['HOUSEHOLD_SKIPPED']},'uncertainty':e['uncertainty']}
-    if e.get('max_active_kw') is not None:
-        result.update(max_active_kw=e['max_active_kw'], cap_allows_request=cap_ok,
-                      proposed_total_kw=sum(h['backed_kw'] for h in selected))
+    if e.get('max_active_kw') is not None or e.get('max_wave_kw') is not None:
+        result.update(max_active_kw=e.get('max_active_kw'), max_wave_kw=e.get('max_wave_kw'),
+                      cap_allows_request=cap_ok, proposed_total_kw=sum(h['backed_kw'] for h in selected))
     if store:
         for h in hs:
             con.execute('UPDATE home SET exclusion_reason=? WHERE id=?',(reasons.get(h['id'],'SELECTED'),h['id']))
@@ -292,7 +297,7 @@ def state(con,e):
                      'currently_reported_open':sum(row['status']=='relay_confirmed_open' for row in dispatches),
                      'no_ack':sum(row['release_reason']=='NO_ACK' for row in dispatches),
                      'measured_reduction_kw':None}
-    return {'command_summary':command_summary, 'recovery_unavailable':bool(con.execute("SELECT 1 FROM audit WHERE event_id=? AND type='recovery_unavailable'",(e['id'],)).fetchone()), 'max_active_kw':e.get('max_active_kw'), 'profile_model':bool(e.get('profile_model')), 'equipment_guard':bool(e.get('equipment_guard')), 'target_phase':e.get('target_phase'), 'target_relief_kw':target_relief(con,e), 'phase_estimate':phase_estimate, 'solar_scenario':e.get('solar_scenario'),'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if not e.get('target_phase') and e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
+    return {'command_summary':command_summary, 'recovery_unavailable':bool(con.execute("SELECT 1 FROM audit WHERE event_id=? AND type='recovery_unavailable'",(e['id'],)).fetchone()), 'max_active_kw':e.get('max_active_kw'), 'max_wave_kw':e.get('max_wave_kw'), 'profile_model':bool(e.get('profile_model')), 'equipment_guard':bool(e.get('equipment_guard')), 'target_phase':e.get('target_phase'), 'target_relief_kw':target_relief(con,e), 'phase_estimate':phase_estimate, 'solar_scenario':e.get('solar_scenario'),'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if not e.get('target_phase') and e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
 
 def release(con,e,d,reason,status='relay_confirmed_closed'):
     home=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
