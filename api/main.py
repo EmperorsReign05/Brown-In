@@ -294,6 +294,23 @@ def rooftop_comparison(payload: RooftopComparison):
     return compare_rooftop(**payload.model_dump())
 
 
+class UtilityResponseScenario(BaseModel):
+    capacity_kw: float = Field(ge=0, le=10000, allow_inf_nan=False)
+    delay_minutes: Literal[0,15,30,45,60] = 15
+
+
+@app.post('/events/{eid}/utility-response')
+def utility_response(eid: str, payload: UtilityResponseScenario):
+    from api.utility_response import compare_response
+    with ledger.connect() as con:
+        event=c.row_event(con,eid)
+        delivery=c.state(con,event)['delivery']
+        if not delivery or not delivery['interval_kw']:
+            raise HTTPException(409,'Complete a simulated interval before comparing a response')
+        return compare_response(event['forecast_deficit_kw'], delivery['interval_kw'],
+                                payload.capacity_kw, payload.delay_minutes)
+
+
 class RecoveryRequest(BaseModel):
     policy: Literal['immediate','staggered','feeder_aware']
     start_slot: int = Field(ge=0,le=15)

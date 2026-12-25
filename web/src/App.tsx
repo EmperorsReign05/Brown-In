@@ -231,6 +231,7 @@ export default function App() {
               <Metric label="Largest shortfall" value={`${number(state.delivery.largest_shortfall_kw)} kW`} detail="Largest unmet reduction across completed intervals" />
             </div> : <p>{state ? 'Interval delivery records are unavailable for this event.' : 'Create an event and advance one interval to see delivery.'}</p>}
           </section>
+          {state?.delivery?.interval_kw?.length > 0 && <UtilityResponse key={eventId} eventId={eventId} phase={state.target_phase} intervalCount={state.delivery.interval_kw.length} />}
           {state?.delivery && !state.target_phase && <Alternatives delivery={state.delivery} target={state.deficit_kw} rebound={state.rebound} />}
           {!state?.target_phase && <section className="beneficiary"><h2>{number(active ? state.active_homes : proposal?.recruited_homes ?? 0, 0)} homes {active ? 'participating now' : 'proposed'} <span aria-hidden="true">→</span> {number(active ? state.unbacked_neighbours_protected : proposal?.unbacked_neighbours_protected ?? 0, 0)} modelled homes that could benefit</h2><p>[SIM] The model assumes non-enrolled homes lack backup. Income, actual avoided outages and real-world costs have not been measured.</p></section>}
           {state && ['closed', 'aborted'].includes(state.status) && <section data-tour="summary" className="panel block"><h2>Event summary [SIM]</h2><p>{state.status === 'aborted' ? 'The event was stopped.' : 'The event has finished.'} The forecast {state.target_phase ? `phase ${state.target_phase}` : "feeder"} shortage was {number(state.deficit_kw)} kW. The highest recorded {state.target_phase ? "estimated phase reduction" : "confirmed reduction"} was {number(peakRelief)} kW. This snapshot does not establish coverage throughout the event.</p><p>Open Audit &amp; Limits for the timeline, early releases and receipts.</p></section>}
@@ -674,5 +675,33 @@ function RooftopLab() {
     {error && <p role="alert">{error}</p>}
     {result && <div className="table-wrap"><table><thead><tr><th>Charging choice</th><th>Grid drawn</th><th>Rooftop used</th><th>Restored to battery</th><th>Still needed after 4 h</th></tr></thead><tbody>{result.policies.map((row: Data) => <tr key={row.policy}><th>{row.policy === 'grid_only' ? 'Grid only' : row.policy === 'solar_then_grid' ? 'Rooftop first, grid fills gap' : 'Rooftop only'}</th><td>{number(row.grid_kwh,2)} kWh</td><td>{number(row.rooftop_kwh,2)} kWh</td><td>{number(row.restored_kwh,2)} kWh</td><td>{number(row.remaining_kwh,2)} kWh</td></tr>)}</tbody></table></div>}
     <p>Assumes a compatible charger, a fixed 90% charging efficiency, and no feeder or phase limit. Surplus is available only to this home; unused power is not tracked. This example is not linked to the saved household, event projection or applied recovery. It does not establish measured generation or solar use.</p>
+  </section>;
+}
+
+
+function UtilityResponse({ eventId, phase, intervalCount }: { eventId: string; phase?: string; intervalCount: number }) {
+  const [capacity, setCapacity] = useState('10');
+  const [delay, setDelay] = useState('15');
+  const [result, setResult] = useState<Data | null>(null);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  useEffect(() => { setResult(null); setError(''); }, [intervalCount]);
+  const valid = capacity.trim() !== '' && Number.isFinite(Number(capacity)) && Number(capacity) >= 0 && Number(capacity) <= 10000;
+  async function compare() {
+    setPending(true); setResult(null); setError('');
+    try { setResult(await api(`/events/${eventId}/utility-response`, {capacity_kw:Number(capacity), delay_minutes:Number(delay)})); }
+    catch (e) { setError((e as Error).message); } finally { setPending(false); }
+  }
+  return <section className="panel block" data-tour="utility-response">
+    <h2>What if the utility needs another response? [SIM]</h2>
+    <p>Explore an assumed independent response to {phase ? `phase ${phase}` : 'feeder'} shortfalls in the completed intervals. The delay starts at the first interval with a shortfall.</p>
+    <div className="solar-controls"><label>Assumed response capacity (kW)<input type="number" min="0" max="10000" step="1" value={capacity} disabled={pending} onChange={e => { setCapacity(e.target.value); setResult(null); }} /></label>
+      <label>Response delay<select value={delay} disabled={pending} onChange={e => { setDelay(e.target.value); setResult(null); }}><option value="0">0 min</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label></div>
+    <button disabled={pending || !valid} onClick={compare}>Compare response</button>
+    {!valid && <p role="status">Enter a capacity from 0 to 10,000 kW.</p>}
+    {error && <p role="alert">{error}</p>}
+    {result && <><div className="summary-cards"><Metric label="Original shortfall" value={`${number(result.shortfall_kwh,2)} kWh`} detail="Unmet energy before the assumed response" /><Metric label="Assumed response" value={`${number(result.response_kwh,2)} kWh`} detail="Hypothetical energy applied to the shortfall" /><Metric label="Still uncovered" value={`${number(result.remaining_kwh,2)} kWh`} detail="Shortfall remaining after the response" /><Metric label="Fully covered" value={`${number(result.covered_minutes)} min`} detail="Completed intervals covered by both responses" /></div>
+      <div className="table-wrap"><table><thead><tr><th>Interval starts</th><th>Original shortfall</th><th>Assumed response</th><th>Still uncovered</th></tr></thead><tbody>{result.intervals.map((row: Data) => <tr key={row.minute}><th>{row.minute} min</th><td>{number(row.shortfall_kw,2)} kW</td><td>{number(row.response_kw,2)} kW</td><td>{number(row.remaining_kw,2)} kW</td></tr>)}</tbody></table></div></>}
+    <p>This is a retrospective what-if, not a dispatch or guarantee. Capacity is assumed immediately available after the chosen delay, including on the target phase if applicable. No fuel, costs, ramping, voltage or protection are modelled. Results use 15-minute simulated interval values, not measured relief.</p>
   </section>;
 }
