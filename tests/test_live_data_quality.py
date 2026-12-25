@@ -22,3 +22,48 @@ def test_proposal_excludes_missing_future_and_invalid_live_data(client,guard):
     assert proposal['exclusions']['BATTERY_DATA_INVALID']==1
     assert proposal['exclusions']['GATEWAY_OFFLINE']==1
     assert client.post(f'/events/{eid}/approve').status_code==409
+
+
+@pytest.mark.parametrize('action',['step','close','abort'])
+def test_missing_charge_releases_and_replays_after_prior_delivery(client, proposed, action):
+    path=f'/events/{proposed}'
+    client.post(path+'/approve').raise_for_status()
+    client.post(path+'/step').raise_for_status()
+    fault=client.post(path+'/inject-fault',json={'type':'missing_soc','count':1})
+    assert fault.status_code==200
+    home_id=int(fault.json()['home_ids'][0][2:])
+    result=client.post(path+'/'+action)
+    assert result.status_code==200, result.text
+    with ledger.connect() as con:
+        row=con.execute('SELECT status,release_reason FROM dispatch WHERE event_id=? AND home_id=?',
+                        (int(proposed[2:]),home_id)).fetchone()
+        relay=con.execute('SELECT relay_state FROM device WHERE home_id=?',(home_id,)).fetchone()[0]
+        receipt=con.execute('SELECT soc_after FROM receipt WHERE home_id=?',(f'H-{home_id:04d}',)).fetchone()
+    assert row['status']=='relay_confirmed_closed' and row['release_reason']=='BATTERY_DATA_INVALID'
+    assert relay=='closed' and receipt is not None and receipt['soc_after'] is None
+    if action=='step':
+        client.post(path+'/close').raise_for_status()
+    safety=client.get(path+'/safety-case').json()
+    assert safety['unknown_charge_readings']==1
+    assert client.get('/receipts/verify').json()['valid']
+    assert client.post(path+'/verify-replay').json()['matched']
+    assert client.post(path+'/recover',json={'policy':'immediate','start_slot':0,'slots':1}).status_code==409
+
+
+@pytest.mark.parametrize('timestamp_kind,reason', [('missing','TELEMETRY_UNKNOWN'),('future','TELEMETRY_FUTURE'),('stale','STALE_TELEMETRY')])
+def test_active_invalid_telemetry_releases_before_step(client, proposed, timestamp_kind, reason):
+    path=f'/events/{proposed}'
+    client.post(path+'/approve').raise_for_status()
+    with ledger.connect() as con:
+        event=con.execute('SELECT id,clock FROM event WHERE id=?',(int(proposed[2:]),)).fetchone()
+        home=con.execute("SELECT home_id FROM dispatch WHERE event_id=? AND status='relay_confirmed_open' LIMIT 1",(event['id'],)).fetchone()[0]
+        stamp={'missing':None,'future':event['clock']+1,'stale':event['clock']-121}[timestamp_kind]
+        con.execute('UPDATE home SET last_telemetry_ts=? WHERE id=?',(stamp,home))
+    client.post(path+'/step').raise_for_status()
+    with ledger.connect() as con:
+        row=con.execute('SELECT status,release_reason FROM dispatch WHERE event_id=? AND home_id=?',(event['id'],home)).fetchone()
+    assert row['status']=='relay_confirmed_closed' and row['release_reason']==reason
+
+
+def test_missing_soc_fault_requires_active_relay(client, proposed):
+    assert client.post(f'/events/{proposed}/inject-fault',json={'type':'missing_soc','count':1}).status_code==409

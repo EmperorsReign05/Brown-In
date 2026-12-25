@@ -1,6 +1,7 @@
 """SQLite operational ledger and privacy-safe, append-only receipt chain."""
 import hashlib
 import json
+import math
 import os
 import sqlite3
 from contextlib import contextmanager
@@ -120,7 +121,10 @@ def append_receipt(con, dispatch, home):
         return
     prev = con.execute('SELECT receipt_hash FROM receipt ORDER BY id DESC LIMIT 1').fetchone()
     rid = con.execute('SELECT COALESCE(MAX(id),0)+1 FROM receipt').fetchone()[0]
-    row = dict(id=rid,dispatch_id=dispatch['id'],home_id=f"H-{home['id']:04d}", kwh_shifted=dispatch['kwh'],minutes=dispatch['minutes'],soc_before=dispatch['soc_before'],soc_after=home['soc_est'],turns_after=home['turns']+1,credit=round(dispatch['kwh']*8,6),prev_hash=prev[0] if prev else '0'*64)
+    soc_after=home['soc_est']
+    if not isinstance(soc_after,(int,float)) or not math.isfinite(soc_after) or not 0 <= soc_after <= 1:
+        soc_after=None
+    row = dict(id=rid,dispatch_id=dispatch['id'],home_id=f"H-{home['id']:04d}", kwh_shifted=dispatch['kwh'],minutes=dispatch['minutes'],soc_before=dispatch['soc_before'],soc_after=soc_after,turns_after=home['turns']+1,credit=round(dispatch['kwh']*8,6),prev_hash=prev[0] if prev else '0'*64)
     row['receipt_hash']=digest(row)
     con.execute(f"INSERT INTO receipt({','.join(RECEIPT_FIELDS)}) VALUES({','.join('?' for _ in RECEIPT_FIELDS)})", tuple(row[k] for k in RECEIPT_FIELDS))
     con.execute('UPDATE home SET turns=turns+1 WHERE id=?',(home['id'],))

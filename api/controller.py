@@ -285,8 +285,35 @@ def approve(con,e):
     snapshot(con,e)
     return state(con,e)
 
+def active_data_issue(home, clock):
+    """Check the active simulated reading before heartbeat refresh or arithmetic."""
+    if home.get('online') != 1:
+        return 'GATEWAY_LOSS'
+    timestamp=home.get('last_telemetry_ts')
+    if not isinstance(timestamp,(int,float)) or not math.isfinite(timestamp):
+        return 'TELEMETRY_UNKNOWN'
+    age=clock-timestamp
+    if age < 0:
+        return 'TELEMETRY_FUTURE'
+    if age > 120:
+        return 'STALE_TELEMETRY'
+    soc=home.get('soc_est')
+    if not isinstance(soc,(int,float)) or not math.isfinite(soc) or not 0 <= soc <= 1:
+        return 'BATTERY_DATA_INVALID'
+    return None
+
+
+def release_invalid_active(con,e):
+    for dispatch in confirmed(con,e):
+        home=dict(con.execute('SELECT * FROM home WHERE id=?',(dispatch['home_id'],)).fetchone())
+        reason=active_data_issue(home,e['clock'])
+        if reason:
+            release(con,e,dispatch,reason,'unreachable' if reason=='GATEWAY_LOSS' else 'relay_confirmed_closed')
+
+
 def step(con,e):
     if e['status'] not in ('approved','running'): raise HTTPException(409,'Only active events may step')
+    release_invalid_active(con,e)
     old=e['clock']; e['clock']+=900; e['step_index']+=1
     con.execute('UPDATE event SET clock=?,step_index=? WHERE id=?',(e['clock'],e['step_index'],e['id']))
     # Healthy gateways send periodic telemetry; deliberately stale devices stay stale.
@@ -315,6 +342,7 @@ def step(con,e):
 def finish(con,e,status):
     if e['status']==status: return state(con,e)
     if status not in LEGAL.get(e['status'],set()): raise HTTPException(409,'Illegal completion transition')
+    release_invalid_active(con,e)
     active=confirmed(con,e)
     schedule=[[] for _ in range(4)]
     for i,d in enumerate(active):
@@ -347,7 +375,7 @@ def finish(con,e,status):
                 con.execute('UPDATE dispatch SET kwh=kwh+?,minutes=minutes+15 WHERE id=?',(energy,d['id']))
             e['clock']+=900
             con.execute('UPDATE event SET clock=? WHERE id=?',(e['clock'],e['id']))
-            con.execute('UPDATE home SET last_telemetry_ts=? WHERE feeder_id=? AND online=1 AND last_telemetry_ts>=?',(e['clock'],e['feeder_id'],e['clock']-1020))
+            con.execute('UPDATE home SET last_telemetry_ts=? WHERE feeder_id=? AND online=1 AND last_telemetry_ts BETWEEN ? AND ?',(e['clock'],e['feeder_id'],e['clock']-1020,e['clock']-900))
     deadlines = (json.loads(e['deadline_snapshot_json']) if e.get('deadline_snapshot_json') is not None else None)
     if e.get('target_phase'):
         from rebound import compare_phase_charging
@@ -414,7 +442,7 @@ def safety_case(con,e):
         elif e['status'] in ('closed','aborted'):
             d['soc_est']=d['soc_before']
     logs=[dict(r) for r in con.execute('SELECT type,payload,ts FROM audit WHERE event_id=? ORDER BY id',(e['id'],))]
-    return {'label':'[SIM]','seed':e['seed'],'feeder_id':e['feeder_id'],'forecast_deficit_kw':e['forecast_deficit_kw'],'confirmed_relief_kw':relief(con,e),'recommended_action':p['recommended_action'],'exclusions_by_reason':p['exclusions'],'min_soc_margin':min((d['soc_est']-.07-event_reserve(e,d['home_id']) for d in ds if d['confirmed_at']),default=None),'max_turns_after':max((d['turns'] for d in ds),default=0),'faults_injected':[json.loads(r['payload']) for r in logs if r['type']=='fault'],'failsafe_releases':sum(d['release_reason'] in ('GATEWAY_LOSS','SOC_RESERVE_FLOOR','REVOKED_MID_EVENT','STALE_TELEMETRY') for d in ds),'rebound_comparison':json.loads(e['rebound_json']) if e['rebound_json'] else None,'receipt_chain_head_hash':receipts[-1]['receipt_hash'] if receipts else '0'*64,'audit':logs,'replay':{'seed':e['seed'],'dispatches':[{'home_id':public_id(d['home_id']),'wave':d['wave'],'status':d['status'],'kwh':d['kwh']} for d in ds],'series':state(con,e)['series']}}
+    return {'label':'[SIM]','seed':e['seed'],'feeder_id':e['feeder_id'],'forecast_deficit_kw':e['forecast_deficit_kw'],'confirmed_relief_kw':relief(con,e),'recommended_action':p['recommended_action'],'exclusions_by_reason':p['exclusions'],'min_soc_margin':min((d['soc_est']-.07-event_reserve(e,d['home_id']) for d in ds if d['confirmed_at'] and isinstance(d['soc_est'],(int,float)) and math.isfinite(d['soc_est']) and 0 <= d['soc_est'] <= 1),default=None),'unknown_charge_readings':sum(d['confirmed_at'] is not None and (not isinstance(d['soc_est'],(int,float)) or not math.isfinite(d['soc_est']) or not 0 <= d['soc_est'] <= 1) for d in ds),'max_turns_after':max((d['turns'] for d in ds),default=0),'faults_injected':[json.loads(r['payload']) for r in logs if r['type']=='fault'],'failsafe_releases':sum(d['release_reason'] in ('GATEWAY_LOSS','SOC_RESERVE_FLOOR','REVOKED_MID_EVENT','STALE_TELEMETRY','TELEMETRY_UNKNOWN','TELEMETRY_FUTURE','BATTERY_DATA_INVALID') for d in ds),'rebound_comparison':json.loads(e['rebound_json']) if e['rebound_json'] else None,'receipt_chain_head_hash':receipts[-1]['receipt_hash'] if receipts else '0'*64,'audit':logs,'replay':{'seed':e['seed'],'dispatches':[{'home_id':public_id(d['home_id']),'wave':d['wave'],'status':d['status'],'kwh':d['kwh']} for d in ds],'series':state(con,e)['series']}}
 
 def recover(con, event, policy, start_slot, slots):
     if event['status'] not in ('closed','aborted'):
@@ -434,6 +462,8 @@ def recover(con, event, policy, start_slot, slots):
     homes = con.execute("""SELECT h.id,h.cap_kwh,h.soc_est,h.backed_kw,d.kwh,d.soc_before
         FROM dispatch d JOIN home h ON h.id=d.home_id WHERE d.event_id=? AND d.kwh>0 ORDER BY h.id""",
         (event['id'],)).fetchall()
+    if any(not isinstance(h['soc_est'],(int,float)) or not math.isfinite(h['soc_est']) or not 0 <= h['soc_est'] <= 1 for h in homes):
+        raise HTTPException(409,'Cannot apply recovery while a participating home has unknown or invalid battery charge')
     if event.get('target_phase') and projection.get('kind') != 'phase':
         raise HTTPException(409,'This older phase event has no saved phase recharge inputs')
     mappings=json.loads(event.get('network_snapshot_json') or '{}').get('mappings',{})
@@ -506,6 +536,6 @@ def recover(con, event, policy, start_slot, slots):
         result.update(inside_window_kwh=inside, outside_window_kwh=grid-inside)
     clock = event['clock'] + slots * 900
     con.execute('UPDATE event SET clock=?,recovery_json=? WHERE id=?',(clock,json.dumps(result),event['id']))
-    con.execute('UPDATE home SET last_telemetry_ts=? WHERE feeder_id=? AND online=1 AND last_telemetry_ts>=?',
-                (clock,event['feeder_id'],event['clock']-120))
+    con.execute('UPDATE home SET last_telemetry_ts=? WHERE feeder_id=? AND online=1 AND last_telemetry_ts BETWEEN ? AND ?',
+                (clock,event['feeder_id'],event['clock']-120,event['clock']))
     return result

@@ -93,7 +93,7 @@ def save_equipment(hid: str, payload: EquipmentScenario):
         return equipment_response(con,key)
 
 class Fault(BaseModel):
-    type:Literal['gateway_loss','stale_telemetry','medical_override']
+    type:Literal['gateway_loss','stale_telemetry','medical_override','missing_soc']
     count:int=Field(default=15,ge=1,le=500)
     home_id:str|None=None
 class Commission(BaseModel):

@@ -48,6 +48,12 @@ def inject(con,e,kind,count,home_id):
             d=dict(con.execute('SELECT * FROM dispatch WHERE event_id=? AND home_id=?',(e['id'],h['id'])).fetchone())
             c.release(con,e,d,'GATEWAY_LOSS','unreachable')
             con.execute('INSERT INTO ticket(home_id,event_id,due_ts) VALUES(?,?,?)',(h['id'],e['id'],e['clock']+86400))
+    elif kind=='missing_soc':
+        ids={d['home_id'] for d in c.confirmed(con,e)}
+        selected=[h for h in hs if h['id'] in ids][:count]
+        if not selected: raise HTTPException(409,'Missing charge fault requires a confirmed open relay')
+        for h in selected:
+            con.execute('UPDATE home SET soc_est=NULL WHERE id=?',(h['id'],))
     else:
         # Prefer otherwise eligible homes so the exclusion is visible immediately.
         hs.sort(key=lambda h:(not h['enrolled'],h['medical'],h['skipped'],h['id']))
