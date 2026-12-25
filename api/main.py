@@ -33,7 +33,7 @@ async def public_demo_guard(request, call_next):
     safe_post_paths={'/battery/compare','/battery/rooftop-comparison','/sim/run','/auth/demo'}
     path=request.url.path
     event_read_only=path.startswith('/events/') and path.rsplit('/',1)[-1] in (
-        'replay','verify-replay','renewable-comparison','utility-response')
+        'replay','verify-replay','renewable-comparison','utility-response','business-case')
     if public_read_only() and request.method not in ('GET','HEAD','OPTIONS'):
         if request.method != 'POST' or (path not in safe_post_paths and not event_read_only):
             return JSONResponse(status_code=403,content={'detail':'Public demo is read-only. Run the local simulation to change events.'})
@@ -358,6 +358,34 @@ def utility_response(eid: str, payload: UtilityResponseScenario):
         return compare_response(event['forecast_deficit_kw'], delivery['interval_kw'],
                                 payload.capacity_kw, payload.delay_minutes,
                                 payload.shortfall_adjustments_kw, payload.response_ramp_kw_per_interval)
+
+
+class BusinessAssumptions(BaseModel):
+    credit_rate: float = Field(default=8,ge=0,le=10000,allow_inf_nan=False)
+    energy_rate: float = Field(default=8,ge=0,le=10000,allow_inf_nan=False)
+    wear_rate: float = Field(default=1,ge=0,le=10000,allow_inf_nan=False)
+    benefit_rate: float = Field(default=10,ge=0,le=10000,allow_inf_nan=False)
+    fee: float = Field(default=100,ge=0,le=10000000,allow_inf_nan=False)
+    annual_events: float = Field(default=20,ge=0,le=10000,allow_inf_nan=False)
+    install: float = Field(default=50000,ge=0,le=1000000000,allow_inf_nan=False)
+    lifetime: float = Field(default=5,gt=0,le=100,allow_inf_nan=False)
+    om: float = Field(default=5000,ge=0,le=1000000000,allow_inf_nan=False)
+    firm_kw: float = Field(default=30,ge=0,le=10000,allow_inf_nan=False)
+
+
+@app.post('/events/{eid}/business-case')
+def business_case(eid: str,payload: BusinessAssumptions):
+    from api.business_case import calculate
+    with ledger.connect() as con:
+        event=c.row_event(con,eid)
+        if event['status'] not in ('closed','aborted'):
+            raise HTTPException(409,'Finish the event before estimating economics')
+        state=c.state(con,event)
+        projection=state['rebound'] or {}
+        if projection.get('grid_required_kwh') is None:
+            raise HTTPException(409,'This event has no usable recharge projection')
+        delivered=con.execute('SELECT COALESCE(SUM(kwh),0) FROM dispatch WHERE event_id=?',(event['id'],)).fetchone()[0]
+        return calculate(delivered,state['battery_debt_kwh'],projection['grid_required_kwh'],**payload.model_dump())
 
 
 class RecoveryRequest(BaseModel):
