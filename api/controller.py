@@ -286,7 +286,13 @@ def state(con,e):
     if e.get('network_snapshot_json'):
         from api.network import event_phase_estimate
         phase_estimate = event_phase_estimate(confirmed(con,e), json.loads(e['network_snapshot_json']))
-    return {'recovery_unavailable':bool(con.execute("SELECT 1 FROM audit WHERE event_id=? AND type='recovery_unavailable'",(e['id'],)).fetchone()), 'max_active_kw':e.get('max_active_kw'), 'profile_model':bool(e.get('profile_model')), 'equipment_guard':bool(e.get('equipment_guard')), 'target_phase':e.get('target_phase'), 'target_relief_kw':target_relief(con,e), 'phase_estimate':phase_estimate, 'solar_scenario':e.get('solar_scenario'),'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if not e.get('target_phase') and e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
+    dispatches=con.execute('SELECT status,acked_at,confirmed_at,release_reason FROM dispatch WHERE event_id=?',(e['id'],)).fetchall()
+    command_summary={'commanded':len(dispatches), 'acknowledged':sum(row['acked_at'] is not None for row in dispatches),
+                     'ever_reported_open':sum(row['confirmed_at'] is not None for row in dispatches),
+                     'currently_reported_open':sum(row['status']=='relay_confirmed_open' for row in dispatches),
+                     'no_ack':sum(row['release_reason']=='NO_ACK' for row in dispatches),
+                     'measured_reduction_kw':None}
+    return {'command_summary':command_summary, 'recovery_unavailable':bool(con.execute("SELECT 1 FROM audit WHERE event_id=? AND type='recovery_unavailable'",(e['id'],)).fetchone()), 'max_active_kw':e.get('max_active_kw'), 'profile_model':bool(e.get('profile_model')), 'equipment_guard':bool(e.get('equipment_guard')), 'target_phase':e.get('target_phase'), 'target_relief_kw':target_relief(con,e), 'phase_estimate':phase_estimate, 'solar_scenario':e.get('solar_scenario'),'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if not e.get('target_phase') and e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
 
 def release(con,e,d,reason,status='relay_confirmed_closed'):
     home=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
@@ -313,6 +319,12 @@ def approve(con,e):
 
 def active_data_issue(home, clock):
     """Check the active simulated reading before heartbeat refresh or arithmetic."""
+    if home.get('medical') != 0:
+        return 'MEDICAL_PROTECTED'
+    if home.get('enrolled') != 1:
+        return 'CONSENT_WITHDRAWN'
+    if home.get('skipped') != 0:
+        return 'REVOKED_MID_EVENT'
     if home.get('online') != 1:
         return 'GATEWAY_LOSS'
     timestamp=home.get('last_telemetry_ts')
@@ -493,7 +505,7 @@ def safety_case(con,e):
         elif e['status'] in ('closed','aborted'):
             d['soc_est']=d['soc_before']
     logs=[dict(r) for r in con.execute('SELECT type,payload,ts FROM audit WHERE event_id=? ORDER BY id',(e['id'],))]
-    return {'label':'[SIM]','seed':e['seed'],'feeder_id':e['feeder_id'],'forecast_deficit_kw':e['forecast_deficit_kw'],'confirmed_relief_kw':relief(con,e),'recommended_action':p['recommended_action'],'exclusions_by_reason':p['exclusions'],'min_soc_margin':min((d['soc_est']-.07-event_reserve(e,d['home_id']) for d in ds if d['confirmed_at'] and isinstance(d['soc_est'],(int,float)) and math.isfinite(d['soc_est']) and 0 <= d['soc_est'] <= 1),default=None),'unknown_charge_readings':sum(d['confirmed_at'] is not None and (not isinstance(d['soc_est'],(int,float)) or not math.isfinite(d['soc_est']) or not 0 <= d['soc_est'] <= 1) for d in ds),'max_turns_after':max((d['turns'] for d in ds),default=0),'faults_injected':[json.loads(r['payload']) for r in logs if r['type']=='fault'],'failsafe_releases':sum(d['release_reason'] in ('GATEWAY_LOSS','SOC_RESERVE_FLOOR','REVOKED_MID_EVENT','STALE_TELEMETRY','TELEMETRY_UNKNOWN','TELEMETRY_FUTURE','BATTERY_DATA_INVALID','EVENT_CAP_EXCEEDED') for d in ds),'rebound_comparison':json.loads(e['rebound_json']) if e['rebound_json'] else None,'receipt_chain_head_hash':receipts[-1]['receipt_hash'] if receipts else '0'*64,'audit':logs,'replay':{'seed':e['seed'],'dispatches':[{'home_id':public_id(d['home_id']),'wave':d['wave'],'status':d['status'],'kwh':d['kwh']} for d in ds],'series':state(con,e)['series']}}
+    return {'label':'[SIM]','seed':e['seed'],'feeder_id':e['feeder_id'],'forecast_deficit_kw':e['forecast_deficit_kw'],'confirmed_relief_kw':relief(con,e),'recommended_action':p['recommended_action'],'exclusions_by_reason':p['exclusions'],'min_soc_margin':min((d['soc_est']-.07-event_reserve(e,d['home_id']) for d in ds if d['confirmed_at'] and isinstance(d['soc_est'],(int,float)) and math.isfinite(d['soc_est']) and 0 <= d['soc_est'] <= 1),default=None),'unknown_charge_readings':sum(d['confirmed_at'] is not None and (not isinstance(d['soc_est'],(int,float)) or not math.isfinite(d['soc_est']) or not 0 <= d['soc_est'] <= 1) for d in ds),'max_turns_after':max((d['turns'] for d in ds),default=0),'faults_injected':[json.loads(r['payload']) for r in logs if r['type']=='fault'],'failsafe_releases':sum(d['release_reason'] in ('GATEWAY_LOSS','SOC_RESERVE_FLOOR','REVOKED_MID_EVENT','STALE_TELEMETRY','TELEMETRY_UNKNOWN','TELEMETRY_FUTURE','BATTERY_DATA_INVALID','EVENT_CAP_EXCEEDED','MEDICAL_PROTECTED','CONSENT_WITHDRAWN') for d in ds),'rebound_comparison':json.loads(e['rebound_json']) if e['rebound_json'] else None,'receipt_chain_head_hash':receipts[-1]['receipt_hash'] if receipts else '0'*64,'audit':logs,'replay':{'seed':e['seed'],'dispatches':[{'home_id':public_id(d['home_id']),'wave':d['wave'],'status':d['status'],'kwh':d['kwh']} for d in ds],'series':state(con,e)['series']}}
 
 def recover(con, event, policy, start_slot, slots):
     if event['status'] not in ('closed','aborted'):
