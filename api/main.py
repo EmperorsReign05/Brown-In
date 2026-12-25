@@ -33,7 +33,7 @@ async def public_demo_guard(request, call_next):
     safe_post_paths={'/battery/compare','/battery/rooftop-comparison','/sim/run','/auth/demo'}
     path=request.url.path
     event_read_only=path.startswith('/events/') and path.rsplit('/',1)[-1] in (
-        'replay','verify-replay','renewable-comparison','utility-response','business-case')
+        'replay','verify-replay','renewable-comparison','utility-response','business-case','second-shortage')
     if public_read_only() and request.method not in ('GET','HEAD','OPTIONS'):
         if request.method != 'POST' or (path not in safe_post_paths and not event_read_only):
             return JSONResponse(status_code=403,content={'detail':'Public demo is read-only. Run the local simulation to change events.'})
@@ -386,6 +386,38 @@ def business_case(eid: str,payload: BusinessAssumptions):
             raise HTTPException(409,'This event has no usable recharge projection')
         delivered=con.execute('SELECT COALESCE(SUM(kwh),0) FROM dispatch WHERE event_id=?',(event['id'],)).fetchone()[0]
         return calculate(delivered,state['battery_debt_kwh'],projection['grid_required_kwh'],**payload.model_dump())
+
+
+class SecondShortageRequest(BaseModel):
+    slots: int = Field(default=4,ge=0,le=16)
+    additional_shortage_kw: float = Field(default=0,ge=0,le=10000,allow_inf_nan=False)
+
+
+@app.post('/events/{eid}/second-shortage')
+def second_shortage(eid:str,payload:SecondShortageRequest):
+    from api.second_shortage import compare
+    from rebound import DISCHARGE_EFFICIENCY
+    with ledger.connect() as con:
+        event=c.row_event(con,eid)
+        if event['status'] not in ('closed','aborted') or event.get('target_phase'):
+            raise HTTPException(409,'Finish a feeder event to compare a second shortage')
+        projection=json.loads(event['rebound_json'] or '{}')
+        if len(projection.get('curve',[]))!=16 or 'limit_kw' not in projection:
+            raise HTTPException(409,'Four-hour feeder recharge projection unavailable')
+        participants=con.execute("""SELECT d.home_id,d.kwh,h.cap_kwh,h.backed_kw,r.soc_after
+            FROM dispatch d JOIN home h ON h.id=d.home_id LEFT JOIN receipt r ON r.dispatch_id=d.id
+            WHERE d.event_id=? AND d.kwh>0 ORDER BY d.home_id""",(event['id'],)).fetchall()
+        homes=[]
+        for row in participants:
+            spec=c.event_battery_spec(event,{'id':row['home_id'],'cap_kwh':row['cap_kwh'],'backed_kw':row['backed_kw']})
+            if (not spec or any(not isinstance(v,(int,float)) or not np.isfinite(v) for v in (row['soc_after'],row['backed_kw'],spec.get('capacity_kwh'),spec.get('charge_efficiency'),spec.get('discharge_efficiency'),spec.get('max_charge_kw'))) or not 0 <= row['soc_after'] <= 1 or row['backed_kw']<=0 or spec['capacity_kwh']<=0 or not 0 < spec['charge_efficiency'] <= 1 or not 0 < spec['discharge_efficiency'] <= 1 or spec['max_charge_kw']<=0):
+                raise HTTPException(409,'Participant charge or equipment data unavailable')
+            homes.append({'soc_after':row['soc_after'],'capacity':spec['capacity_kwh'],
+                'backed_kw':row['backed_kw'],'debt':row['kwh']/spec['discharge_efficiency'],
+                'discharge_efficiency':spec['discharge_efficiency'],'charge_efficiency':spec['charge_efficiency'],
+                'charge_cap':min(row['backed_kw'],spec['max_charge_kw']),'reserve':c.event_reserve(event,row['home_id'])})
+        return compare(homes,projection['curve'],projection['limit_kw'],
+                       event['forecast_deficit_kw']+payload.additional_shortage_kw,payload.slots)
 
 
 class RecoveryRequest(BaseModel):
