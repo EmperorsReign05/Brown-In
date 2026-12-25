@@ -399,11 +399,15 @@ def second_shortage(eid:str,payload:SecondShortageRequest):
     from rebound import DISCHARGE_EFFICIENCY
     with ledger.connect() as con:
         event=c.row_event(con,eid)
-        if event['status'] not in ('closed','aborted') or event.get('target_phase'):
-            raise HTTPException(409,'Finish a feeder event to compare a second shortage')
+        if event['status'] not in ('closed','aborted'):
+            raise HTTPException(409,'Finish the event to compare a second shortage')
         projection=json.loads(event['rebound_json'] or '{}')
-        if len(projection.get('curve',[]))!=16 or 'limit_kw' not in projection:
-            raise HTTPException(409,'Four-hour feeder recharge projection unavailable')
+        phase=event.get('target_phase')
+        if len(projection.get('curve',[]))!=16 or (phase and projection.get('kind')!='phase') or (not phase and 'limit_kw' not in projection):
+            raise HTTPException(409,'Four-hour matching recharge projection unavailable')
+        from api.network import valid_mapping
+        mappings=json.loads(event.get('network_snapshot_json') or '{}').get('mappings',{})
+        deadlines=json.loads(event['deadline_snapshot_json']) if event.get('deadline_snapshot_json') is not None else {}
         participants=con.execute("""SELECT d.home_id,d.kwh,h.cap_kwh,h.backed_kw,r.soc_after
             FROM dispatch d JOIN home h ON h.id=d.home_id LEFT JOIN receipt r ON r.dispatch_id=d.id
             WHERE d.event_id=? AND d.kwh>0 ORDER BY d.home_id""",(event['id'],)).fetchall()
@@ -412,12 +416,18 @@ def second_shortage(eid:str,payload:SecondShortageRequest):
             spec=c.event_battery_spec(event,{'id':row['home_id'],'cap_kwh':row['cap_kwh'],'backed_kw':row['backed_kw']})
             if (not spec or any(not isinstance(v,(int,float)) or not np.isfinite(v) for v in (row['soc_after'],row['backed_kw'],spec.get('capacity_kwh'),spec.get('charge_efficiency'),spec.get('discharge_efficiency'),spec.get('max_charge_kw'))) or not 0 <= row['soc_after'] <= 1 or row['backed_kw']<=0 or spec['capacity_kwh']<=0 or not 0 < spec['charge_efficiency'] <= 1 or not 0 < spec['discharge_efficiency'] <= 1 or spec['max_charge_kw']<=0):
                 raise HTTPException(409,'Participant charge or equipment data unavailable')
-            homes.append({'soc_after':row['soc_after'],'capacity':spec['capacity_kwh'],
+            shares=mappings.get(str(row['home_id'])) if phase else None
+            if phase and (not isinstance(shares,dict) or not valid_mapping(shares)):
+                raise HTTPException(409,'Participant phase mapping unavailable')
+            homes.append({'shares':shares,'deadline':deadlines.get(str(row['home_id'])),'soc_after':row['soc_after'],'capacity':spec['capacity_kwh'],
                 'backed_kw':row['backed_kw'],'debt':row['kwh']/spec['discharge_efficiency'],
                 'discharge_efficiency':spec['discharge_efficiency'],'charge_efficiency':spec['charge_efficiency'],
                 'charge_cap':min(row['backed_kw'],spec['max_charge_kw']),'reserve':c.event_reserve(event,row['home_id'])})
-        return compare(homes,projection['curve'],projection['limit_kw'],
-                       event['forecast_deficit_kw']+payload.additional_shortage_kw,payload.slots)
+        from verification import source_fingerprint
+        return {**compare(homes,projection['curve'],projection.get('limit_kw'),
+                       event['forecast_deficit_kw']+payload.additional_shortage_kw,payload.slots,phase),
+                'event_id':eid,'additional_shortage_kw':payload.additional_shortage_kw,
+                'source_fingerprint':source_fingerprint(), 'model_version':'second-shortage-v1'}
 
 
 class RecoveryRequest(BaseModel):
