@@ -58,6 +58,31 @@ def test_second_shortage_phase_api_keeps_frozen_mapping_and_saved_state(client):
     result=client.post(path+'/second-shortage',json={'slots':4,'additional_shortage_kw':.1})
     assert result.status_code==200,result.text
     assert result.json()['target_phase']=='A' and result.json()['policies'][0]['phase_peaks_kw']
-    assert result.json()['model_version']=='second-shortage-v1'
+    assert result.json()['model_version']=='second-shortage-v2'
     assert client.get(path+'/state').json()==before
     assert client.post(path+'/verify-replay').json()['matched']
+
+
+@pytest.mark.parametrize('phase',[None,'A'])
+def test_export_recomputes_and_detects_changes(client,tmp_path,phase):
+    import copy,json,subprocess,sys
+    from api.second_shortage import verify_export
+    body={'forecast_deficit_kw':.2}
+    if phase: body['target_phase']=phase
+    eid=client.post('/events',json=body).json()['event_id']; path=f'/events/{eid}'
+    client.get(path+'/proposal').raise_for_status()
+    client.post(path+'/approve').raise_for_status()
+    client.post(path+'/step').raise_for_status()
+    client.post(path+'/close').raise_for_status()
+    bundle=client.post(path+'/second-shortage',json={'slots':4}).json()
+    assert bundle['inputs']['homes'] and verify_export(bundle)['matched']
+    assert all('home_id' not in home for home in bundle['inputs']['homes'])
+    file=tmp_path/'comparison.json'; file.write_text(json.dumps(bundle),encoding='utf-8')
+    run=subprocess.run([sys.executable,'-m','api.second_shortage',str(file)],capture_output=True,text=True)
+    assert run.returncode==0,run.stdout+run.stderr
+    modified=copy.deepcopy(bundle);modified['policies'][0]['grid_kwh']+=1
+    assert not verify_export(modified)['matched']
+    modified=copy.deepcopy(bundle);modified['source_fingerprint']='wrong'
+    assert not verify_export(modified)['source_matches']
+    modified=copy.deepcopy(bundle);modified['inputs']['slots']=17
+    with pytest.raises(ValueError): verify_export(modified)

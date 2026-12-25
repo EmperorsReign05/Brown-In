@@ -424,10 +424,13 @@ def second_shortage(eid:str,payload:SecondShortageRequest):
                 'discharge_efficiency':spec['discharge_efficiency'],'charge_efficiency':spec['charge_efficiency'],
                 'charge_cap':min(row['backed_kw'],spec['max_charge_kw']),'reserve':c.event_reserve(event,row['home_id'])})
         from verification import source_fingerprint
-        return {**compare(homes,projection['curve'],projection.get('limit_kw'),
-                       event['forecast_deficit_kw']+payload.additional_shortage_kw,payload.slots,phase),
+        curve=[({'baseline_phases_kw':point['baseline_phases_kw'],'limits_kw':point['limits_kw']} if phase else
+                {'baseline_kw':point['baseline_kw']}) for point in projection['curve']]
+        inputs={'homes':homes,'curve':curve,'limit_kw':projection.get('limit_kw'),
+                'target_kw':event['forecast_deficit_kw']+payload.additional_shortage_kw,'slots':payload.slots,'phase':phase}
+        return {**compare(**inputs),'inputs':inputs,
                 'event_id':eid,'additional_shortage_kw':payload.additional_shortage_kw,
-                'source_fingerprint':source_fingerprint(), 'model_version':'second-shortage-v1'}
+                'source_fingerprint':source_fingerprint(), 'model_version':'second-shortage-v2'}
 
 
 class RecoveryRequest(BaseModel):

@@ -40,3 +40,57 @@ def compare(homes, curve, limit_kw, target_kw, slots, phase=None):
                      'eligible_homes':len(eligible),'eligible_kw':available,
                      'second_shortfall_kw':gap,'second_gap_kwh':gap*.25})
     return {'label':'[SIM]','slots':slots,'target_kw':target_kw,'target_phase':phase,'policies':rows}
+
+
+def verify_export(bundle):
+    """Recompute a bounded, anonymous comparison; this does not authenticate inputs."""
+    import math
+    from verification import source_fingerprint
+    if not isinstance(bundle,dict) or bundle.get('model_version') != 'second-shortage-v2':
+        raise ValueError('Unsupported comparison version')
+    inputs=bundle.get('inputs')
+    if not isinstance(inputs,dict): raise ValueError('Missing comparison inputs')
+    homes=inputs.get('homes'); curve=inputs.get('curve'); phase=inputs.get('phase')
+    slots=inputs.get('slots'); target=inputs.get('target_kw'); limit=inputs.get('limit_kw')
+    def finite(v, low=0, high=1e9):
+        return isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v) and low<=v<=high
+    if not isinstance(homes,list) or len(homes)>500 or not isinstance(curve,list) or len(curve)!=16:
+        raise ValueError('Invalid participant or interval count')
+    if phase not in (None,'A','B','C') or not isinstance(slots,int) or isinstance(slots,bool) or not 0<=slots<=16 or not finite(target):
+        raise ValueError('Invalid scenario')
+    if phase is None and not finite(limit): raise ValueError('Invalid feeder limit')
+    from api.network import valid_mapping
+    for h in homes:
+        if not isinstance(h,dict) or not all(finite(h.get(k)) for k in ('soc_after','capacity','backed_kw','debt','charge_cap','charge_efficiency','discharge_efficiency','reserve')):
+            raise ValueError('Invalid participant inputs')
+        if not (0<=h['soc_after']<=1 and h['capacity']>0 and h['backed_kw']>0 and h['charge_cap']>0 and 0<h['charge_efficiency']<=1 and 0<h['discharge_efficiency']<=1 and 0<=h['reserve']<=1):
+            raise ValueError('Invalid participant bounds')
+        if h.get('deadline') not in (None,15,30,60,120,180,240): raise ValueError('Invalid deadline')
+        if phase and (not isinstance(h.get('shares'),dict) or not valid_mapping(h['shares'])): raise ValueError('Invalid phase shares')
+    for point in curve:
+        if not isinstance(point,dict): raise ValueError('Invalid recovery curve')
+        if phase:
+            for key in ('baseline_phases_kw','limits_kw'):
+                values=point.get(key)
+                if not isinstance(values,dict) or set(values)!={'A','B','C'} or not all(finite(v) for v in values.values()): raise ValueError('Invalid phase inputs')
+        elif not finite(point.get('baseline_kw')): raise ValueError('Invalid feeder baseline')
+    if bundle.get('source_fingerprint')!=source_fingerprint():
+        return {'matched':False,'source_matches':False,'reason':'Source fingerprint differs.'}
+    result=compare(homes,curve,limit,target,slots,phase)
+    expected={key:bundle.get(key) for key in ('label','slots','target_kw','target_phase','policies')}
+    return {'matched':result==expected,'source_matches':True,
+            'reason':'Comparison reproduced.' if result==expected else 'Recomputed results differ.'}
+
+
+def main():
+    import argparse,json
+    from pathlib import Path
+    parser=argparse.ArgumentParser(description='Recompute an anonymous second-shortage projection [SIM].')
+    parser.add_argument('file',type=Path); args=parser.parse_args()
+    try: result=verify_export(json.loads(args.file.read_text(encoding='utf-8')))
+    except (ValueError,TypeError,OSError,KeyError) as exc:
+        print(json.dumps({'matched':False,'reason':str(exc)})); return 1
+    print(json.dumps(result,indent=2)); return 0 if result['matched'] else 1
+
+
+if __name__=='__main__': raise SystemExit(main())

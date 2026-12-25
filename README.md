@@ -111,3 +111,5 @@ The Render configuration enables `BROWNIN_PUBLIC_READ_ONLY=1` as a public demo f
 
 
 To independently recompute a downloaded matched monthly comparison, use the same project source and run `python -m scenarios.matched_evidence path/to/matched-reference.json`. The command checks the source fingerprint and recomputes the published scenario, seeds, inputs and results. It exits nonzero if they differ. The companion CSV is for inspection; it is not a replay package. This synthetic monthly comparison resets SOC per event.
+
+To recompute a downloaded second-shortage comparison with the same source, run `python -m api.second_shortage path/to/comparison.json`. This checks the source fingerprint and recomputes anonymous simulated inputs; it does not authenticate the file or validate its assumptions.
