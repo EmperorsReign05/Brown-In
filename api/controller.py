@@ -52,11 +52,14 @@ def select_event_unchecked(homes,e,target,duration=1.0):
         return select_live(homes,target,e['clock'],duration)
     from api.network import valid_mapping
     _, eligible, reasons, _ = select_live(homes,0,e['clock'],duration)
-    mappings=json.loads(e['network_snapshot_json'] or '{}').get('mappings',{})
+    network=json.loads(e['network_snapshot_json'] or '{}')
+    mappings=network.get('mappings',{})
     candidates=[]
     for h in eligible:
         shares=mappings.get(str(h['id']))
-        if not isinstance(shares,dict) or not valid_mapping(shares):
+        if network.get('home_transformers',{}).get(str(h['id'])) not in (None,network.get('transformer_id')):
+            reasons[h['id']]='OTHER_TRANSFORMER'
+        elif not isinstance(shares,dict) or not valid_mapping(shares):
             reasons[h['id']]='PHASE_UNKNOWN'
         elif shares.get(e['target_phase'],0)<=0:
             reasons[h['id']]='OTHER_PHASE'
@@ -103,11 +106,14 @@ def event_battery_spec(e, home):
 def select_profiled(homes,e,target,reasons):
     """Rank eligible homes once, allocating phase shares where applicable."""
     from api.network import valid_mapping
-    mappings=json.loads(e.get('network_snapshot_json') or '{}').get('mappings',{})
+    network=json.loads(e.get('network_snapshot_json') or '{}')
+    mappings=network.get('mappings',{})
     candidates=[]
     for h in homes:
         if e.get('target_phase'):
             shares=mappings.get(str(h['id']))
+            if network.get('home_transformers',{}).get(str(h['id'])) not in (None,network.get('transformer_id')):
+                reasons[h['id']]='OTHER_TRANSFORMER'; continue
             if not isinstance(shares,dict) or not valid_mapping(shares):
                 reasons[h['id']]='PHASE_UNKNOWN'; continue
             share=shares.get(e['target_phase'],0)
@@ -297,7 +303,9 @@ def state(con,e):
                      'currently_reported_open':sum(row['status']=='relay_confirmed_open' for row in dispatches),
                      'no_ack':sum(row['release_reason']=='NO_ACK' for row in dispatches),
                      'measured_reduction_kw':None}
-    return {'command_summary':command_summary, 'recovery_unavailable':bool(con.execute("SELECT 1 FROM audit WHERE event_id=? AND type='recovery_unavailable'",(e['id'],)).fetchone()), 'max_active_kw':e.get('max_active_kw'), 'max_wave_kw':e.get('max_wave_kw'), 'profile_model':bool(e.get('profile_model')), 'equipment_guard':bool(e.get('equipment_guard')), 'target_phase':e.get('target_phase'), 'target_relief_kw':target_relief(con,e), 'phase_estimate':phase_estimate, 'solar_scenario':e.get('solar_scenario'),'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if not e.get('target_phase') and e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
+    phase_transformer=(json.loads(e['network_snapshot_json']).get('transformer_id') if e.get('network_snapshot_json') else None)
+    target_transformer=phase_transformer if e.get('target_phase') else None
+    return {'phase_transformer_id':phase_transformer, 'target_transformer_id':target_transformer, 'command_summary':command_summary, 'recovery_unavailable':bool(con.execute("SELECT 1 FROM audit WHERE event_id=? AND type='recovery_unavailable'",(e['id'],)).fetchone()), 'max_active_kw':e.get('max_active_kw'), 'max_wave_kw':e.get('max_wave_kw'), 'profile_model':bool(e.get('profile_model')), 'equipment_guard':bool(e.get('equipment_guard')), 'target_phase':e.get('target_phase'), 'target_relief_kw':target_relief(con,e), 'phase_estimate':phase_estimate, 'solar_scenario':e.get('solar_scenario'),'applied_recovery':json.loads(e['recovery_json']) if e['recovery_json'] else None,'battery_debt_kwh':debt,'delivery':delivery,'label':'[SIM]','event_id':f"E-{e['id']:03d}",'status':e['status'],'relief_kw':power,'deficit_kw':e['forecast_deficit_kw'],'active_homes':len(confirmed(con,e)),'unbacked_neighbours_protected':sum(not h['enrolled'] for h in hs) if not e.get('target_phase') and e['forecast_deficit_kw']>0 and power>=e['forecast_deficit_kw']*.98 else 0,'wave':e['wave'],'step_index':e['step_index'],'series':[json.loads(r[0]) for r in con.execute('SELECT payload FROM snapshot WHERE event_id=? ORDER BY id',(e['id'],))],'rebound':json.loads(e['rebound_json']) if e['rebound_json'] else None}
 
 def release(con,e,d,reason,status='relay_confirmed_closed'):
     home=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())

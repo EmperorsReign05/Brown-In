@@ -1,6 +1,15 @@
 """Illustrative phase scenario. It does not control or verify live dispatch."""
 PHASES = ('A', 'B', 'C')
 
+
+def valid_phase_inputs(inputs):
+    import math
+    if set(inputs) != set(PHASES):
+        return False
+    return all(isinstance(inputs[p].get(key),(int,float)) and math.isfinite(inputs[p][key])
+               and (inputs[p][key] >= 0 if key == 'load_kw' else inputs[p][key] > 0)
+               for p in PHASES for key in ('load_kw','limit_kw'))
+
 def phase_scenario(homes, phase_load, phase_limit, mappings):
     """Estimate mapped backed power, excluding unknown or unverified mappings."""
     result = []
@@ -50,14 +59,17 @@ def phase_plan(homes, eligible, mappings, phase, shortage):
                      'sufficient' if total >= shortage else 'insufficient'}
 
 
-def capture_event_network(con, feeder_id):
+def capture_event_network(con, feeder_id, transformer_id=None):
     """Freeze only the synthetic assumptions needed for event phase estimates."""
     import json
-    node = con.execute('SELECT id, label FROM network_transformer WHERE feeder_id=?', (feeder_id,)).fetchone()
+    node = (con.execute('SELECT id, label FROM network_transformer WHERE feeder_id=? AND id=?', (feeder_id,transformer_id)).fetchone() if transformer_id else
+            con.execute('SELECT id, label FROM network_transformer WHERE feeder_id=? ORDER BY id LIMIT 1', (feeder_id,)).fetchone())
     if node is None:
         return None
     mappings = {}
-    for row in con.execute('SELECT home_id,verified,shares_json FROM network_mapping WHERE transformer_id=?', (node['id'],)):
+    for row in con.execute('''SELECT m.home_id,m.verified,m.shares_json FROM network_mapping m
+        JOIN home_transformer ht ON ht.home_id=m.home_id AND ht.transformer_id=m.transformer_id
+        JOIN home h ON h.id=m.home_id WHERE m.transformer_id=? AND h.feeder_id=?''', (node['id'],feeder_id)):
         try:
             shares = json.loads(row['shares_json'])
         except (ValueError, TypeError):
@@ -66,8 +78,10 @@ def capture_event_network(con, feeder_id):
             mappings[str(row['home_id'])] = shares
     phases = {row['phase']: {'load_kw':row['load_kw'], 'limit_kw':row['limit_kw']}
               for row in con.execute('SELECT * FROM network_phase WHERE transformer_id=?',(node['id'],))}
+    assignments={str(row['home_id']):row['transformer_id'] for row in con.execute('''SELECT ht.home_id,ht.transformer_id
+        FROM home_transformer ht JOIN home h ON h.id=ht.home_id WHERE h.feeder_id=?''',(feeder_id,))}
     return {'transformer_id': node['id'], 'transformer_label': node['label'], 'mappings': mappings,
-            'phase_inputs': phases}
+            'home_transformers':assignments, 'phase_inputs': phases}
 
 
 def event_phase_estimate(dispatches, network):

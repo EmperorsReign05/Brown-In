@@ -36,7 +36,8 @@ def create_schema(con):
     CREATE TABLE IF NOT EXISTS consent (home_id INTEGER PRIMARY KEY, version TEXT, accepted_at TEXT, skip_count INTEGER);
     CREATE TABLE IF NOT EXISTS feeder (id TEXT PRIMARY KEY, risk TEXT, deficit_kw REAL, base_kw REAL, seed INTEGER);
     CREATE TABLE IF NOT EXISTS home_equipment (home_id INTEGER PRIMARY KEY, inverter_status TEXT, rooftop_solar INTEGER, reserve_fraction REAL);
-    CREATE TABLE IF NOT EXISTS network_transformer (id TEXT PRIMARY KEY, feeder_id TEXT UNIQUE NOT NULL, state_name TEXT NOT NULL, discom_name TEXT NOT NULL, substation_name TEXT NOT NULL, label TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS network_transformer (id TEXT PRIMARY KEY, feeder_id TEXT NOT NULL, state_name TEXT NOT NULL, discom_name TEXT NOT NULL, substation_name TEXT NOT NULL, label TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS home_transformer (home_id INTEGER PRIMARY KEY, transformer_id TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS network_phase (transformer_id TEXT NOT NULL, phase TEXT NOT NULL, load_kw REAL NOT NULL, limit_kw REAL NOT NULL, PRIMARY KEY(transformer_id,phase));
     CREATE TABLE IF NOT EXISTS network_mapping (home_id INTEGER PRIMARY KEY, transformer_id TEXT NOT NULL, verified INTEGER NOT NULL, shares_json TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS replay_start (event_id INTEGER PRIMARY KEY, payload TEXT NOT NULL);
@@ -47,6 +48,14 @@ def create_schema(con):
     CREATE TABLE IF NOT EXISTS ticket (id INTEGER PRIMARY KEY, home_id INTEGER, event_id INTEGER, status TEXT DEFAULT 'urgent', relay_state TEXT DEFAULT 'closed', due_ts REAL);
     CREATE TABLE IF NOT EXISTS commissioning (home_id INTEGER, item TEXT, checked INTEGER, PRIMARY KEY(home_id,item));
     ''')
+    # Older databases enforced one transformer per feeder. Preserve existing rows.
+    for index in con.execute("PRAGMA index_list('network_transformer')").fetchall():
+        if index['unique'] and [row['name'] for row in con.execute(f"PRAGMA index_info('{index['name']}')")] == ['feeder_id']:
+            con.execute('CREATE TABLE network_transformer_new (id TEXT PRIMARY KEY, feeder_id TEXT NOT NULL, state_name TEXT NOT NULL, discom_name TEXT NOT NULL, substation_name TEXT NOT NULL, label TEXT NOT NULL)')
+            con.execute('INSERT INTO network_transformer_new SELECT id,feeder_id,state_name,discom_name,substation_name,label FROM network_transformer')
+            con.execute('DROP TABLE network_transformer')
+            con.execute('ALTER TABLE network_transformer_new RENAME TO network_transformer')
+            break
     columns = {
         'home': {'soc_est':'REAL DEFAULT 0.9', 'soc_true':'REAL DEFAULT 0.9', 'turns':'INTEGER DEFAULT 0', 'skipped':'INTEGER DEFAULT 0', 'backed_kw':'REAL DEFAULT 0.2', 'last_telemetry_ts':'REAL', 'exclusion_reason':'TEXT', 'cap_kwh':'REAL DEFAULT 1.8', 'base_kw':'REAL DEFAULT 0.4', 'online':'INTEGER DEFAULT 1', 'reach':'REAL DEFAULT 1'},
         'event': {'max_wave_kw':'REAL', 'max_active_kw':'REAL', 'deadline_snapshot_json':'TEXT', 'profile_model':'INTEGER DEFAULT 0', 'battery_snapshot_json':'TEXT', 'equipment_guard':'INTEGER DEFAULT 0', 'equipment_snapshot_json':'TEXT', 'target_phase':'TEXT', 'network_snapshot_json':'TEXT', 'solar_scenario':'TEXT', 'recovery_json':'TEXT', 'seed':'INTEGER DEFAULT 42', 'step_index':'INTEGER DEFAULT 0', 'wave':'INTEGER DEFAULT 0', 'clock':'REAL', 'proposal_json':'TEXT', 'rebound_json':'TEXT', 'uncertainty':'REAL DEFAULT 0.07'},
@@ -90,25 +99,43 @@ def seed_feeders(con):
 
 
 def seed_network(con):
-    """Add synthetic topology once per feeder, without replacing existing mappings."""
+    """Expand legacy topology once; later edits and missing phase data persist."""
     for feeder in con.execute('SELECT id FROM feeder ORDER BY id').fetchall():
-        fid = feeder['id']
-        if con.execute('SELECT 1 FROM network_transformer WHERE feeder_id=?', (fid,)).fetchone():
+        fid=feeder['id']
+        first='SIM-T-'+fid
+        second='SIM-T2-'+fid
+        if not con.execute('SELECT 1 FROM network_transformer WHERE id=?',(first,)).fetchone():
+            con.execute('INSERT INTO network_transformer VALUES(?,?,?,?,?,?)',
+                (first,fid,'Synthetic state','Synthetic DISCOM','Illustrative substation','Transformer 1 [SIM]'))
+            sample=con.execute('SELECT id,base_kw FROM home WHERE feeder_id=? ORDER BY id LIMIT 60',(fid,)).fetchall()
+            total=con.execute('SELECT COUNT(*) FROM home WHERE feeder_id=?',(fid,)).fetchone()[0]
+            base=sum(h['base_kw'] for h in con.execute('SELECT base_kw FROM home WHERE feeder_id=? ORDER BY id LIMIT ?', (fid,total//2)))
+            for phase,fraction in zip(('A','B','C'),(.45,.30,.25)):
+                con.execute('INSERT INTO network_phase VALUES(?,?,?,?)',(first,phase,base*fraction,base/3))
+            for i,home in enumerate(sample):
+                if i%10:
+                    con.execute('INSERT INTO network_mapping VALUES(?,?,?,?)',
+                        (home['id'],first,1,json.dumps({('A','B','C')[i%3]:1.0})))
+        if con.execute('SELECT 1 FROM network_transformer WHERE id=?',(second,)).fetchone():
             continue
-        transformer = 'SIM-T-' + fid
         con.execute('INSERT INTO network_transformer VALUES(?,?,?,?,?,?)',
-                    (transformer, fid, 'Synthetic state', 'Synthetic DISCOM',
-                     'Illustrative substation', 'Example transformer subset'))
-        homes = con.execute('SELECT id,base_kw FROM home WHERE feeder_id=? ORDER BY id LIMIT 60', (fid,)).fetchall()
-        base = sum(h['base_kw'] for h in homes)
-        for phase, fraction in zip(('A','B','C'), (.45,.30,.25)):
-            con.execute('INSERT INTO network_phase VALUES(?,?,?,?)',
-                        (transformer, phase, base*fraction, base/3))
-        for i, home in enumerate(homes):
-            if i % 10:
-                shares = {('A','B','C')[i % 3]: 1.0}
+            (second,fid,'Synthetic state','Synthetic DISCOM','Illustrative substation','Transformer 2 [SIM]'))
+        homes=con.execute('SELECT id,base_kw FROM home WHERE feeder_id=? ORDER BY id',(fid,)).fetchall()
+        midpoint=len(homes)//2
+        for i,home in enumerate(homes):
+            node=first if i<midpoint else second
+            existing=con.execute('SELECT transformer_id FROM network_mapping WHERE home_id=?',(home['id'],)).fetchone()
+            assigned=(existing['transformer_id'] if existing and con.execute('SELECT 1 FROM network_transformer WHERE id=? AND feeder_id=?',(existing['transformer_id'],fid)).fetchone() else node)
+            con.execute('INSERT OR IGNORE INTO home_transformer VALUES(?,?)',(home['id'],assigned))
+            # Preserve all legacy phase choices and unknowns for the first 60 homes.
+            if i>=60 and i%10 and not existing:
                 con.execute('INSERT INTO network_mapping VALUES(?,?,?,?)',
-                            (home['id'], transformer, 1, json.dumps(shares)))
+                    (home['id'],node,1,json.dumps({('A','B','C')[i%3]:1.0})))
+        base=sum(home['base_kw'] for home in homes[midpoint:])
+        for phase,fraction in zip(('A','B','C'),(.45,.30,.25)):
+            con.execute('INSERT INTO network_phase VALUES(?,?,?,?)',
+                        (second,phase,base*fraction,base/3))
+
 
 def digest(row):
     payload = {k:row[k] for k in RECEIPT_FIELDS if k != 'receipt_hash'}

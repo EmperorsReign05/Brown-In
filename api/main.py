@@ -32,6 +32,7 @@ def transaction():
 class EventCreate(BaseModel):
     solar_scenario: Literal['sunny','cloudy'] | None = None
     target_phase: Literal['A','B','C'] | None = None
+    target_transformer_id: str | None = Field(default=None, max_length=100)
     equipment_guard: bool = False
     profile_model: bool = False
     max_active_kw: float | None = Field(default=None, gt=0, le=10000, allow_inf_nan=False)
@@ -143,10 +144,14 @@ def create_event(payload:EventCreate):
         clock=last or SIM_EPOCH
         if con.execute("SELECT 1 FROM event WHERE feeder_id=? AND status IN ('approved','running')",(payload.feeder_id,)).fetchone():
             raise HTTPException(409,'Feeder already has an active event')
+        if payload.target_transformer_id and not payload.target_phase:
+            raise HTTPException(422,'Transformer targeting requires a phase')
         if payload.target_phase:
-            row = con.execute('''SELECT p.load_kw,p.limit_kw FROM network_phase p
-                JOIN network_transformer t ON t.id=p.transformer_id
-                WHERE t.feeder_id=? AND p.phase=?''', (payload.feeder_id,payload.target_phase)).fetchone()
+            node=(con.execute('SELECT id FROM network_transformer WHERE feeder_id=? AND id=?',(payload.feeder_id,payload.target_transformer_id)).fetchone()
+                  if payload.target_transformer_id else con.execute('SELECT id FROM network_transformer WHERE feeder_id=? ORDER BY id LIMIT 1',(payload.feeder_id,)).fetchone())
+            if not node:
+                raise HTTPException(409,'Transformer is not available on the selected feeder')
+            row = con.execute('SELECT load_kw,limit_kw FROM network_phase WHERE transformer_id=? AND phase=?', (node['id'],payload.target_phase)).fetchone()
             if not row:
                 raise HTTPException(409,'No phase scenario for this feeder')
             deficit = payload.forecast_deficit_kw if payload.forecast_deficit_kw is not None else max(0.0,row['load_kw']-row['limit_kw'])
@@ -200,10 +205,10 @@ def create_event(payload:EventCreate):
                    if row['recovery_deadline_minutes'] in (15,30,60,120,180,240)}
         con.execute('UPDATE event SET deadline_snapshot_json=? WHERE id=?',
                     (json.dumps(deadlines,sort_keys=True),cur.lastrowid))
-        from api.network import capture_event_network
-        network = capture_event_network(con, payload.feeder_id)
-        if payload.target_phase and not network:
-            raise HTTPException(409,'No phase mapping for this feeder')
+        from api.network import capture_event_network, valid_phase_inputs
+        network = capture_event_network(con, payload.feeder_id, node['id'] if payload.target_phase else None)
+        if payload.target_phase and (not network or not valid_phase_inputs(network['phase_inputs'])):
+            raise HTTPException(409,'Complete valid phase inputs are required for this transformer')
         if network:
             con.execute('UPDATE event SET network_snapshot_json=? WHERE id=?',
                         (json.dumps(network, sort_keys=True), cur.lastrowid))
@@ -442,21 +447,28 @@ LEGAL_TRANSITIONS=c.LEGAL
 def legal(current,nxt): return nxt in c.LEGAL.get(current,set())
 
 @app.get('/feeders/{feeder_id}/network')
-def network_scenario(feeder_id: str):
-    from api.network import phase_scenario, phase_plan
+def network_scenario(feeder_id: str, transformer_id: str | None = None):
+    from api.network import phase_scenario, phase_plan, valid_phase_inputs
     with ledger.connect() as con:
         feeder = con.execute('SELECT * FROM feeder WHERE id=?', (feeder_id,)).fetchone()
         if feeder is None:
             raise HTTPException(404, 'Unknown feeder')
-        node = con.execute('SELECT * FROM network_transformer WHERE feeder_id=?', (feeder_id,)).fetchone()
+        nodes=con.execute('SELECT * FROM network_transformer WHERE feeder_id=? ORDER BY id',(feeder_id,)).fetchall()
+        node=next((row for row in nodes if row['id']==transformer_id),None) if transformer_id else (nodes[0] if nodes else None)
         if not node:
             raise HTTPException(404, 'No synthetic transformer scenario')
-        sample = [dict(row) for row in con.execute(
-            'SELECT * FROM home WHERE feeder_id=? ORDER BY id LIMIT 60', (feeder_id,))]
+        sample = [dict(row) for row in con.execute('''SELECT h.* FROM home h JOIN home_transformer ht ON ht.home_id=h.id
+            WHERE h.feeder_id=? AND ht.transformer_id=? ORDER BY h.id''', (feeder_id,node['id']))]
         rows = con.execute('SELECT * FROM network_mapping WHERE transformer_id=?', (node['id'],)).fetchall()
-        mappings = {row['home_id']: {'verified': bool(row['verified']), 'shares': json.loads(row['shares_json'])}
-                    for row in rows}
+        mappings = {}
+        for row in rows:
+            try: shares=json.loads(row['shares_json'])
+            except (TypeError,ValueError): continue
+            if isinstance(shares,dict):
+                mappings[row['home_id']]={'verified':bool(row['verified']), 'shares':shares}
         phases = con.execute('SELECT * FROM network_phase WHERE transformer_id=?', (node['id'],)).fetchall()
+        if not valid_phase_inputs({row['phase']:{'load_kw':row['load_kw'],'limit_kw':row['limit_kw']} for row in phases}):
+            raise HTTPException(409,'Complete valid phase inputs are required for this transformer')
         loads = {row['phase']: row['load_kw'] for row in phases}
         limits = {row['phase']: row['limit_kw'] for row in phases}
         latest = con.execute('SELECT clock FROM event WHERE feeder_id=? ORDER BY id DESC LIMIT 1', (feeder_id,)).fetchone()
@@ -465,7 +477,8 @@ def network_scenario(feeder_id: str):
         scenario = phase_scenario(sample, loads, limits, mappings)
         plans = [phase_plan(sample, eligible, mappings, row['phase'], row['shortage_kw'])
                  for row in scenario['phases']]
-        return {'label':'[SIM]', 'feeder_id':feeder_id, 'plans':plans,
+        return {'label':'[SIM]', 'feeder_id':feeder_id, 'transformer_id':node['id'],
+                'transformers':[{'id':item['id'],'label':item['label']} for item in nodes], 'plans':plans,
                 'hierarchy': {'state':node['state_name'], 'discom':node['discom_name'],
                               'substation':node['substation_name'], 'transformer':node['label']},
                 'sample_homes':len(sample),

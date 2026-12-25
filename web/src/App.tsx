@@ -26,6 +26,7 @@ const reasons: Record<string, [string, string]> = {
   INVERTER_UNKNOWN_OR_INCOMPATIBLE: ['Inverter compatibility is unknown or marked incompatible in this simulation.', 'इन्वर्टर की अनुकूलता अज्ञात या असंगत है।'],
   RESERVE_UNKNOWN: ['No household reserve preference is recorded for this simulation.', 'घर की आरक्षित बैटरी वरीयता दर्ज नहीं है।'],
   PHASE_UNKNOWN: ['Your phase mapping is missing or unverified for this event.', '?? ????? ?? ??? ???? ??? ?? ??????? ?????? ?? ???????? ???? ???'],
+  OTHER_TRANSFORMER: ['This home belongs to a different simulated transformer.', 'यह घर दूसरे सिम्युलेटेड ट्रांसफॉर्मर से जुड़ा है।'],
   OTHER_PHASE: ['Your backed load is not mapped to the target phase.', '???? ????? ??? ???? ??? ??? ?? ????? ???? ???'],
   NOT_NEEDED: ['Your home is eligible; enough power has already been selected.', 'आपका घर पात्र है; पर्याप्त बिजली पहले ही चुनी जा चुकी है।'],
   DISPATCHED: ['Your relay is confirmed open. The battery supplies your backed circuits.', 'आपका रिले खुला है। बैटरी आपके सुरक्षित सर्किट को बिजली दे रही है।'],
@@ -87,6 +88,14 @@ export default function App() {
     setTour(i => i !== null && stops[i][1] === selector ? i + 1 : i);
   }
   const [selected, setSelected] = useState('F-12');
+  const [transformers, setTransformers] = useState<Data[]>([]);
+  const [transformer, setTransformer] = useState('');
+  useEffect(() => {
+    let current=true; setTransformers([]); setTransformer('');
+    api(`/feeders/${selected}/network`).then(result => { if (current) { setTransformers(result.transformers); setTransformer(result.transformer_id); } })
+      .catch(() => { if (current) setTransformers([]); });
+    return () => { current=false; };
+  }, [selected]);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
   const [connected, setConnected] = useState<boolean | null>(null);
@@ -180,7 +189,7 @@ export default function App() {
   const [waveCap, setWaveCap] = useState('');
   const validWaveCap = waveCap.trim() === '' || (Number.isFinite(Number(waveCap)) && Number(waveCap) > 0 && Number(waveCap) <= 10000);
   const validEventCap = eventCap.trim() === '' || (Number.isFinite(Number(eventCap)) && Number(eventCap) > 0 && Number(eventCap) <= 10000);
-  const create = () => act(async () => { const e = await api('/events', { feeder_id: selected, solar_scenario: scenario || null, target_phase: targetPhase || null, equipment_guard: equipmentGuard, profile_model: profileModel, ...(eventCap.trim() ? {max_active_kw:Number(eventCap)} : {}), ...(waveCap.trim() ? {max_wave_kw:Number(waveCap)} : {}), ...(profileModel ? {age_capacity_factor: Number(ageFactor), temperature_capacity_factor: Number(temperatureFactor)} : {}), ...(targetPhase ? {forecast_deficit_kw: Number(phaseShortage)} : {}) }); await api(`/events/${e.event_id}/proposal`); }, 'Event proposed from the live safety envelope. [SIM]').then(ok => { if (ok) advance('[data-tour="create"]'); });
+  const create = () => act(async () => { const e = await api('/events', { feeder_id: selected, solar_scenario: scenario || null, target_phase: targetPhase || null, equipment_guard: equipmentGuard, profile_model: profileModel, ...(eventCap.trim() ? {max_active_kw:Number(eventCap)} : {}), ...(waveCap.trim() ? {max_wave_kw:Number(waveCap)} : {}), ...(profileModel ? {age_capacity_factor: Number(ageFactor), temperature_capacity_factor: Number(temperatureFactor)} : {}), ...(targetPhase ? {forecast_deficit_kw: Number(phaseShortage), target_transformer_id:transformer} : {}) }); await api(`/events/${e.event_id}/proposal`); }, 'Event proposed from the live safety envelope. [SIM]').then(ok => { if (ok) advance('[data-tour="create"]'); });
   const active = state && ['running', 'approved'].includes(state.status);
   const points = state?.series?.length ? state.series : f?.forecast || [];
   const visibleHomes = data?.homes.filter((h: Data) => (!filter || h.exclusion_reason === filter) && h.id.toLowerCase().includes(search.toLowerCase())) || [];
@@ -209,14 +218,15 @@ export default function App() {
             <section className="panel network-context" aria-label="Where this feeder fits">
               <div><h2>Where this feeder fits</h2><p>Electricity reaches homes through a distribution network. BrownIn explores decisions on the selected feeder.</p></div>
               <ol className="network-path" aria-label="Simplified electricity supply path"><li>Generation</li><li>Transmission</li><li>Substation</li><li className="network-current">Feeder {selected}</li><li>Transformers</li><li>Homes</li></ol>
-              <p className="network-note">[SIM] This is a simplified supply path. The example uses a synthetic transformer subset. You can choose a phase constraint when creating an event. The DISCOM operates the local network; coordination and approval depend on the real system.</p>
+              <p className="network-note">[SIM] This is a simplified supply path. Each feeder has two synthetic transformers. You can choose a transformer and phase constraint when creating an event. The DISCOM operates the local network; coordination and approval depend on the real system.</p>
             </section>
-            <PhaseScenario feederId={selected} eventState={state} />
+            <PhaseScenario feederId={selected} transformerId={transformer} eventState={state} />
             <section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} aria-pressed={x.id === selected} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW shortfall</small></span><span className="feeder-event" data-status={x.event_status}>{x.event_status ? x.event_status.replaceAll('_', ' ') : 'No event'}</span></button>)}</section>
             <section className="panel event-controls"><h2>{eventId ? `Event ${eventId}` : 'Plan an event'}</h2><p className="event-status" data-status={state?.status}>{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Refuse unsafe dispatch' : 'Dispatch recommended'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible homes</p><p>{number(proposal.deficit_kw)} kW requested · {number(state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0)} kW {state?.target_phase ? "estimated on phase" : "confirmed now"} · {number(proposal.expected_relief_kw)} kW proposed</p></>}
               <div className="event-setup">
               <label>Optional total active load cap (kW) <input type="number" min="0.01" max="10000" step="0.1" placeholder="No cap" value={eventCap} disabled={busy || active} onChange={e => setEventCap(e.target.value)} /></label><p>This assumed cap limits the combined backed load of homes on battery, including all phases. Leave blank for the original uncapped simulation. It is not a verified network operating limit.</p>
               <label>Optional load cap per recruitment wave (kW)<input type="number" min="0.01" max="10000" step="0.1" placeholder="No cap" value={waveCap} disabled={busy || active} onChange={e => setWaveCap(e.target.value)} /></label><p>Limits the total backed load added in each simulated recruitment wave. The initial wave must cover the request within all selected caps. This is not a physical ramp-rate limit.</p>
+              <label>Transformer for phase scenario<select value={transformer} disabled={busy || active || !transformers.length} onChange={e => setTransformer(e.target.value)}>{transformers.length ? transformers.map(item => <option key={item.id} value={item.id}>{item.label} · {item.id}</option>) : <option value="">Network unavailable</option>}</select></label>
               <label>Constraint for next event <select disabled={busy || active} value={targetPhase} onChange={e => setTargetPhase(e.target.value)}><option value="">Feeder shortage</option><option value="A">Transformer phase A</option><option value="B">Transformer phase B</option><option value="C">Transformer phase C</option></select></label>
               {targetPhase && <label>Assumed phase shortage (kW)<input type="number" min="0.01" max="10000" step="0.1" value={phaseShortage} onChange={e => setPhaseShortage(e.target.value)} disabled={busy || active} /></label>}
               <label>Scenario for next event <select disabled={busy || active} value={scenario} onChange={e => setScenario(e.target.value)}>
@@ -226,16 +236,16 @@ export default function App() {
               {equipmentGuard && <label className="equipment-guard-toggle"><input type="checkbox" checked={profileModel} disabled={busy || active} onChange={e => setProfileModel(e.target.checked)} />Use illustrative battery profiles [SIM]</label>}
               {profileModel && <div className="capacity-assumptions"><label>Assumed age capacity factor<input type="number" min="0.01" max="1" step="0.05" value={ageFactor} disabled={busy || active} onChange={e => setAgeFactor(e.target.value)} /></label><label>Assumed temperature capacity factor<input type="number" min="0.01" max="1" step="0.05" value={temperatureFactor} disabled={busy || active} onChange={e => setTemperatureFactor(e.target.value)} /></label><p>Values from 0.01 to 1 apply to every selected profile. For example, 0.8 and 0.9 use 72% of stored capacity. These are scenario assumptions, not measured health or temperature.</p></div>}
               {equipmentGuard && <p>Homes need a saved compatible inverter, known battery type and reserve preference. Assumptions are frozen when the event is created. {profileModel ? 'Discharge, recharge and power limits use illustrative profiles and each home’s stored modelled capacity adjusted by the event factors. Battery comparison settings do not change the event.' : 'The event uses common battery efficiencies.'} No device has been validated.</p>}
-              {targetPhase && <p>This user-set synthetic shortage targets the example transformer's phase {targetPhase}. Phase recharge uses assumed charger connections.</p>}
+              {targetPhase && <p>This user-set synthetic shortage targets {transformer}, phase {targetPhase}. Phase recharge uses assumed charger connections.</p>}
               </div>
               {(state?.max_active_kw != null || state?.max_wave_kw != null) && <p>[SIM] Current limits: {state.max_active_kw == null ? 'no total active-load cap' : `${number(state.max_active_kw)} kW total active load`}; {state.max_wave_kw == null ? 'no per-wave cap' : `${number(state.max_wave_kw)} kW added per wave`}. {proposal?.cap_allows_request === false ? 'The initial selection cannot meet the requested reduction within these limits.' : 'The initial selection fits within these limits.'}</p>}
               {state?.solar_scenario && <p>Current event started at 10:00 IST. Assumed grid surplus: {state.solar_scenario === 'sunny' ? '12:00 to 14:00 IST' : 'none on this cloudy day'}.</p>}
-              <div className="actions"><button data-tour="create" className={!active && state?.status !== 'proposed' ? 'primary' : ''} disabled={busy || active || !validEventCap || !validWaveCap || (profileModel && !validCapacityFactors) || (!!targetPhase && (!Number.isFinite(Number(phaseShortage)) || Number(phaseShortage) <= 0 || Number(phaseShortage) > 10000))} onClick={create}>Create / Propose Event</button><button data-tour="approve" className={state?.status === 'proposed' && proposal?.recommended_action === 'dispatch' ? 'primary' : ''} disabled={busy || !proposal || state?.status !== 'proposed' || proposal.recommended_action !== 'dispatch'} onClick={() => eventAction('approve')}>Approve Event</button><button data-tour="step" className={active ? 'primary' : ''} disabled={busy || !active} onClick={() => eventAction('step')}>Step +15 min</button><button data-tour="close" disabled={busy || !active} onClick={() => eventAction('close')}>Close Event</button><button className="danger" disabled={busy || !state || !['proposed', 'approved', 'running'].includes(state.status)} onClick={() => eventAction('abort')}>Emergency Abort</button></div>
+              <div className="actions"><button data-tour="create" className={!active && state?.status !== 'proposed' ? 'primary' : ''} disabled={busy || active || !validEventCap || !validWaveCap || (profileModel && !validCapacityFactors) || (!!targetPhase && (!transformer || !Number.isFinite(Number(phaseShortage)) || Number(phaseShortage) <= 0 || Number(phaseShortage) > 10000))} onClick={create}>Create / Propose Event</button><button data-tour="approve" className={state?.status === 'proposed' && proposal?.recommended_action === 'dispatch' ? 'primary' : ''} disabled={busy || !proposal || state?.status !== 'proposed' || proposal.recommended_action !== 'dispatch'} onClick={() => eventAction('approve')}>Approve Event</button><button data-tour="step" className={active ? 'primary' : ''} disabled={busy || !active} onClick={() => eventAction('step')}>Step +15 min</button><button data-tour="close" disabled={busy || !active} onClick={() => eventAction('close')}>Close Event</button><button className="danger" disabled={busy || !state || !['proposed', 'approved', 'running'].includes(state.status)} onClick={() => eventAction('abort')}>Emergency Abort</button></div>
             </section>
           </div>
           {state?.equipment_guard && <p className="message">[SIM] This event uses saved equipment assumptions and each home's chosen reserve, with a minimum of 30%. {state.profile_model ? 'Illustrative battery-specific efficiencies and power limits apply.' : 'Common battery efficiencies apply.'} Editing the equipment scenario now does not change this event. Households can still skip.</p>}
           {state?.recovery_unavailable && <p className="message error" role="status">Recharge projection unavailable: a participating home’s backed load is unknown or invalid. [SIM]</p>}
-          {state?.target_phase && <p className="message">[SIM] Phase {state.target_phase} is the target. Phase power is estimated from simulated mappings. Household energy includes all backed phases. Recharge is a separate phase-aware projection. The feeder-only comparison is unavailable for this event.</p>}
+          {state?.target_phase && <p className="message">[SIM] Transformer {state.target_transformer_id}, phase {state.target_phase} is the target. Phase power is estimated from simulated mappings. Household energy includes all backed phases. Recharge is a separate phase-aware projection. The feeder-only comparison is unavailable for this event.</p>}
           <section data-tour="delivery" className="panel block">
             <h2>Event delivery [SIM]</h2>
             <p>Each completed 15-minute interval counts toward the 60-minute request. Recharge is tracked separately.</p>
@@ -434,25 +444,25 @@ function Alternatives({ delivery, target, rebound }: { delivery: Data; target: n
   </section>;
 }
 
-function PhaseScenario({ feederId, eventState }: { feederId: string; eventState?: Data | null }) {
+function PhaseScenario({ feederId, transformerId, eventState }: { feederId: string; transformerId: string; eventState?: Data | null }) {
   const [network, setNetwork] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
   const [phase, setPhase] = useState('A');
   useEffect(() => {
     let current = true;
     setNetwork(null); setFailed(false);
-    api(`/feeders/${feederId}/network`).then(result => { if (current) setNetwork(result); })
+    api(`/feeders/${feederId}/network${transformerId ? `?transformer_id=${encodeURIComponent(transformerId)}` : ''}`).then(result => { if (current) setNetwork(result); })
       .catch(() => { if (current) setFailed(true); });
     return () => { current = false; };
-  }, [feederId]);
+  }, [feederId, transformerId]);
   return <section className="panel block phase-scenario" data-tour="phase-scenario">
     <h2>Explore a transformer phase [SIM]</h2>
-    <p>This separate example uses saved synthetic inputs for {network?.sample_homes ?? 'a sample of'} synthetic homes on an illustrative transformer. A phase is one part of a three-phase supply. A shortage on one phase needs relief on that same phase.</p>
-    {failed ? <p>Phase scenario unavailable. Check the API connection.</p> : !network ? <p>Loading scenario…</p> :
+    <p>This example uses saved synthetic inputs for {network?.sample_homes ?? 'the'} homes on the transformer selected in event setup below. A phase is one part of a three-phase supply. A shortage on one phase needs relief on that same phase.</p>
+    {failed ? <p>Phase scenario unavailable. Check the selected transformer’s inputs and API connection.</p> : !network ? <p>Loading scenario…</p> :
       <><p>{network.hierarchy.state} · {network.hierarchy.discom} · {network.hierarchy.substation} · {feederId} · {network.hierarchy.transformer}</p>
       <div className="table-wrap"><table><thead><tr><th>Phase</th><th>Load</th><th>Limit</th><th>Shortage</th><th>Mapped backed load</th><th>Uncovered estimate</th></tr></thead>
       <tbody>{network.phases.map((p: Data) => <tr key={p.phase}><th>{p.phase}</th><td>{number(p.load_kw)} kW</td><td>{number(p.limit_kw)} kW</td><td>{number(p.shortage_kw)} kW</td><td>{number(p.mapped_backed_kw)} kW</td><td>{number(p.remaining_kw)} kW</td></tr>)}</tbody></table></div>
-      {eventState && <div className="phase-plan"><h3>Current event phase estimate</h3>{eventState.phase_estimate ? <><p>{['A','B','C'].map(p => `${p}: ${number(eventState.phase_estimate.estimated_kw[p])} kW`).join(' ? ')}</p><p>{eventState.phase_estimate.unmapped_confirmed_homes} confirmed homes cannot be assigned to a phase. These estimates use synthetic mappings saved when the event was created, not phase measurements.</p></> : <p>This older event has no saved phase mapping. Create a new event to see an estimate.</p>}</div>}
+      {eventState && <div className="phase-plan"><h3>Current event phase estimate · {eventState.phase_transformer_id ?? 'unknown transformer'}</h3>{eventState.phase_estimate ? <><p>{['A','B','C'].map(p => `${p}: ${number(eventState.phase_estimate.estimated_kw[p])} kW`).join(' ? ')}</p><p>{eventState.phase_estimate.unmapped_confirmed_homes} reported-open homes are outside this transformer’s saved phase mapping or have unknown phase data. These estimates use synthetic mappings saved when the event was created, not phase measurements.</p></> : <p>This older event has no saved phase mapping. Create a new event to see an estimate.</p>}</div>}
       <label>Explore a phase plan <select value={phase} onChange={e => setPhase(e.target.value)}><option>A</option><option>B</option><option>C</option></select></label>
       {network.plans.filter((p: Data) => p.phase === phase).map((plan: Data) => <div key={plan.phase} className="phase-plan" aria-live="polite"><h3>Phase {plan.phase} planning estimate</h3><p>{plan.status === 'no_shortage' ? 'No shortage is assumed on this phase.' : <>The model estimates {number(plan.eligible_mapped_kw)} kW from {plan.eligible_mapped_homes} eligible mapped homes. A trial plan selects {plan.selected_homes} homes for {number(plan.planned_phase_kw)} kW and leaves {number(plan.remaining_kw)} kW uncovered.</>}</p></div>)}
       <p>Each phase plan is independent. A multi-phase home may appear in more than one plan, so do not add their results. Eligibility uses current simulated battery and consent data. Plans do not send commands.</p>

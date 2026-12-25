@@ -138,3 +138,122 @@ def test_phase_event_recruitment_after_gateway_loss(client):
         assert all(mappings[str(row['home_id'])].get('A',0)>0 for row in homes)
     client.post(f'/events/{eid}/close').raise_for_status()
     assert client.post(f'/events/{eid}/verify-replay').json()['matched']
+
+
+def test_legacy_network_schema_migrates_without_losing_data():
+    import ledger
+    with ledger.connect(':memory:') as con:
+        con.execute('CREATE TABLE network_transformer (id TEXT PRIMARY KEY, feeder_id TEXT UNIQUE NOT NULL, state_name TEXT NOT NULL, discom_name TEXT NOT NULL, substation_name TEXT NOT NULL, label TEXT NOT NULL)')
+        con.execute("INSERT INTO network_transformer VALUES('old','F-12','S','D','Sub','Original')")
+        ledger.create_schema(con)
+        con.execute("INSERT INTO network_transformer VALUES('new','F-12','S','D','Sub','Second')")
+        assert [row['id'] for row in con.execute('SELECT id FROM network_transformer ORDER BY id')]==['new','old']
+        assert con.execute("SELECT label FROM network_transformer WHERE id='old'").fetchone()[0]=='Original'
+        ledger.create_schema(con)
+        assert con.execute('SELECT count(*) FROM network_transformer').fetchone()[0]==2
+
+
+def test_each_simulated_home_has_one_transformer_and_unknown_phase_stays_unknown(client):
+    import ledger
+    first=client.get('/feeders/F-12/network').json()
+    assert len(first['transformers'])==2
+    second_id=first['transformers'][1]['id']
+    second=client.get('/feeders/F-12/network',params={'transformer_id':second_id}).json()
+    assert first['transformer_id']!=second['transformer_id']
+    assert first['sample_homes']+second['sample_homes']==500
+    assert first['unknown_or_unverified_homes']>0 and second['unknown_or_unverified_homes']>0
+    with ledger.connect() as con:
+        assert con.execute("SELECT count(*) FROM home_transformer ht JOIN home h ON h.id=ht.home_id WHERE h.feeder_id='F-12'").fetchone()[0]==500
+        removed=con.execute("SELECT home_id FROM network_mapping WHERE transformer_id=? LIMIT 1",(second_id,)).fetchone()[0]
+        con.execute('DELETE FROM network_mapping WHERE home_id=?',(removed,))
+    ledger.init_db()
+    with ledger.connect() as con:
+        assert con.execute('SELECT 1 FROM network_mapping WHERE home_id=?',(removed,)).fetchone() is None
+        assert con.execute('SELECT transformer_id FROM home_transformer WHERE home_id=?',(removed,)).fetchone()[0]==second_id
+
+
+def test_target_transformer_phase_isolated_frozen_and_replayed(client):
+    import json
+    import ledger
+    first=client.get('/feeders/F-12/network').json()
+    tid=first['transformers'][1]['id']
+    payload={'feeder_id':'F-12','target_transformer_id':tid,'target_phase':'A','forecast_deficit_kw':.2}
+    eid=client.post('/events',json=payload).json()['event_id']
+    path=f'/events/{eid}'
+    proposal=client.get(path+'/proposal').json()
+    assert proposal['recommended_action']=='dispatch'
+    with ledger.connect() as con:
+        event=con.execute('SELECT network_snapshot_json FROM event WHERE id=?',(int(eid[2:]),)).fetchone()
+        snapshot=json.loads(event[0])
+        assert snapshot['transformer_id']==tid
+        assert all(snapshot['home_transformers'][hid]==tid for hid in snapshot['mappings'])
+        con.execute('DELETE FROM network_mapping WHERE transformer_id=?',(tid,))
+    state=client.post(path+'/approve').json()
+    assert state['target_transformer_id']==tid and state['target_relief_kw']>0
+    with ledger.connect() as con:
+        ids=[str(r[0]) for r in con.execute('SELECT home_id FROM dispatch WHERE event_id=?',(int(eid[2:]),))]
+    assert ids and all(snapshot['home_transformers'][hid]==tid for hid in ids)
+    client.post(path+'/step').raise_for_status()
+    client.post(path+'/close').raise_for_status()
+    client.post(path+'/recover',json={'policy':'feeder_aware','start_slot':0,'slots':2}).raise_for_status()
+    result=client.post(path+'/verify-replay').json()
+    assert result['matched'],result
+
+
+def test_transformer_mismatch_and_inconsistent_phase_mapping_are_excluded(client):
+    import json
+    import ledger
+    first=client.get('/feeders/F-12/network').json()
+    tid=first['transformers'][1]['id']
+    assert client.get('/feeders/F-12/network',params={'transformer_id':'SIM-T-F-08'}).status_code==404
+    assert client.post('/events',json={'target_phase':'A','target_transformer_id':'SIM-T-F-08'}).status_code==409
+    assert client.post('/events',json={'target_transformer_id':tid}).status_code==422
+    with ledger.connect() as con:
+        home=con.execute("SELECT home_id FROM home_transformer WHERE transformer_id='SIM-T-F-12' ORDER BY home_id LIMIT 1").fetchone()[0]
+        con.execute('INSERT OR REPLACE INTO network_mapping VALUES(?,?,1,?)',(home,tid,'{"A":1}'))
+        con.execute('UPDATE network_mapping SET shares_json=? WHERE home_id=(SELECT home_id FROM network_mapping WHERE transformer_id=? LIMIT 1)',('not-json',tid))
+    assert client.get('/feeders/F-12/network',params={'transformer_id':tid}).status_code==200
+    eid=client.post('/events',json={'target_phase':'A','target_transformer_id':tid,'forecast_deficit_kw':.2}).json()['event_id']
+    with ledger.connect() as con:
+        snapshot=json.loads(con.execute('SELECT network_snapshot_json FROM event WHERE id=?',(int(eid[2:]),)).fetchone()[0])
+    assert str(home) not in snapshot['mappings']
+
+
+def test_phase_event_fails_closed_when_other_phase_input_missing_or_invalid(client):
+    import ledger
+    with ledger.connect() as con:
+        con.execute("DELETE FROM network_phase WHERE transformer_id='SIM-T-F-12' AND phase='C'")
+    payload={'feeder_id':'F-12','target_transformer_id':'SIM-T-F-12','target_phase':'A','forecast_deficit_kw':.2}
+    assert client.get('/feeders/F-12/network').status_code==409
+    assert client.post('/events',json=payload).status_code==409
+    with ledger.connect() as con:
+        assert con.execute('SELECT COUNT(*) FROM event').fetchone()[0]==0
+        con.execute("INSERT INTO network_phase VALUES('SIM-T-F-12','C',3,0)")
+    assert client.post('/events',json=payload).status_code==409
+
+
+def test_legacy_topology_upgrade_preserves_unknown_mappings(tmp_path):
+    import ledger
+    path=str(tmp_path/'legacy.db')
+    with ledger.connect(path) as con:
+        ledger.create_schema(con)
+        con.execute('DROP TABLE network_transformer')
+        con.execute('CREATE TABLE network_transformer (id TEXT PRIMARY KEY, feeder_id TEXT UNIQUE NOT NULL, state_name TEXT NOT NULL, discom_name TEXT NOT NULL, substation_name TEXT NOT NULL, label TEXT NOT NULL)')
+        con.execute("INSERT INTO feeder VALUES('F-12','High',2,4,42)")
+        con.execute("INSERT INTO network_transformer VALUES('SIM-T-F-12','F-12','S','D','Sub','Legacy')")
+        for phase in ('A','B','C'):
+            con.execute('INSERT INTO network_phase VALUES(?,?,?,?)',('SIM-T-F-12',phase,2,1))
+        for hid in range(1,5):
+            con.execute("INSERT INTO home(id,feeder_id,base_kw) VALUES(?,'F-12',1)",(hid,))
+        con.execute("INSERT INTO network_mapping VALUES(2,?,?,?)",('SIM-T-F-12',1,'{"A":1}'))
+    ledger.init_db(path)
+    with ledger.connect(path) as con:
+        assert con.execute('SELECT count(*) FROM network_transformer').fetchone()[0]==2
+        assert con.execute('SELECT count(*) FROM home_transformer').fetchone()[0]==4
+        assert con.execute('SELECT shares_json FROM network_mapping WHERE home_id=2').fetchone()[0]=='{"A":1}'
+        assert con.execute('SELECT 1 FROM network_mapping WHERE home_id=1').fetchone() is None
+        assert con.execute("SELECT label FROM network_transformer WHERE id='SIM-T-F-12'").fetchone()[0]=='Legacy'
+    ledger.init_db(path)
+    with ledger.connect(path) as con:
+        assert con.execute('SELECT count(*) FROM home_transformer').fetchone()[0]==4
+        assert con.execute('SELECT 1 FROM network_mapping WHERE home_id=1').fetchone() is None
