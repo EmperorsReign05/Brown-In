@@ -40,3 +40,5 @@
 - The one-home rooftop charging example is an isolated four-hour calculation using user-entered surplus after other household loads, a charger cap and 90% charging efficiency. It does not use household or event data, control a charger, check feeder or phase limits, model solar exports, or establish measured generation. Zero surplus models a home with no available rooftop generation.
 
 - The utility response comparison is a retrospective what-if for completed 15-minute intervals. It assumes a fixed response capacity becomes available after a delay from the first shortfall, including on the target phase where applicable. It sends no commands and does not model availability, ramping, voltage, protection, fuel or costs. It is not measured utility response.
+
+- Live event selection excludes missing, stale or future-dated telemetry, offline gateways, and invalid battery inputs. This is a simulated eligibility check; timestamps are not authenticated and fresh values are not proof of correct measurements or healthy hardware. Offline research scenarios that do not provide a live clock do not require telemetry.

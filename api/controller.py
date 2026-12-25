@@ -148,19 +148,17 @@ def select_event(homes,e,target,duration=1.0):
         reserve=details.get('reserve_fraction')
         if not isinstance(reserve,(int,float)) or not math.isfinite(reserve) or not 0 <= reserve <= 1:
             reasons[h['id']]='RESERVE_UNKNOWN'; continue
-        if any(not isinstance(h.get(key),(int,float)) or not math.isfinite(h[key]) for key in ('soc_est','cap_kwh','backed_kw','last_telemetry_ts')) or h['cap_kwh'] <= 0 or h['backed_kw'] <= 0 or not 0 <= h['soc_est'] <= 1:
-            reasons[h['id']]='BATTERY_DETAILS_UNKNOWN'; continue
         params=asdict(P(seed=42)); params['floor']=event_reserve(e,h['id'])
         spec=event_battery_spec(e,h)
         if spec is None:
             reasons[h['id']]='BATTERY_DETAILS_UNKNOWN'; continue
-        if e.get('profile_model') and h['backed_kw'] > spec['max_discharge_kw']:
-            reasons[h['id']]='BATTERY_POWER_LIMIT'; continue
         checked_home={**h,'cap_kwh':spec['capacity_kwh']}
         ok, reason=eligible(checked_home,h['soc_est'],h['turns'],params,h['backed_kw'],duration,
                             eta=spec['discharge_efficiency'],now=e['clock'])
         if not ok:
             reasons[h['id']]=reason; continue
+        if e.get('profile_model') and h['backed_kw'] > spec['max_discharge_kw']:
+            reasons[h['id']]='BATTERY_POWER_LIMIT'; continue
         allowed.append(h)
     if e.get('profile_model'):
         return select_profiled(allowed,e,target,reasons)
@@ -292,7 +290,7 @@ def step(con,e):
     old=e['clock']; e['clock']+=900; e['step_index']+=1
     con.execute('UPDATE event SET clock=?,step_index=? WHERE id=?',(e['clock'],e['step_index'],e['id']))
     # Healthy gateways send periodic telemetry; deliberately stale devices stay stale.
-    con.execute('UPDATE home SET last_telemetry_ts=? WHERE feeder_id=? AND online=1 AND last_telemetry_ts>=?',(e['clock'],e['feeder_id'],old-120))
+    con.execute('UPDATE home SET last_telemetry_ts=? WHERE feeder_id=? AND online=1 AND last_telemetry_ts BETWEEN ? AND ?',(e['clock'],e['feeder_id'],old-120,old))
     for d in confirmed(con,e):
         h=dict(con.execute('SELECT * FROM home WHERE id=?',(d['home_id'],)).fetchone())
         energy=h['backed_kw']*.25

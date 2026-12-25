@@ -19,3 +19,24 @@ def test_reasons(patch,soc,turns,reason):
 def test_fresh_boundary():
     h={'enrolled':True,'medical':False,'cap_kwh':1.8,'last_telemetry_ts':880}
     assert eligible(h,.9,0,P,.19,1,now=1000)[0]
+
+
+@pytest.mark.parametrize('patch,soc,turns,reason',[
+    ({'last_telemetry_ts':None},.9,0,'TELEMETRY_UNKNOWN'),
+    ({'last_telemetry_ts':1001},.9,0,'TELEMETRY_FUTURE'),
+    ({'last_telemetry_ts':float('nan')},.9,0,'TELEMETRY_UNKNOWN'),
+    ({'online':0},.9,0,'GATEWAY_OFFLINE'),
+    ({'cap_kwh':0},.9,0,'BATTERY_DATA_INVALID'),
+    ({},None,0,'BATTERY_DATA_INVALID'),
+    ({},1.1,0,'BATTERY_DATA_INVALID'),
+    ({},float('nan'),0,'BATTERY_DATA_INVALID'),
+    ({},.9,-1,'BATTERY_DATA_INVALID'),
+])
+def test_invalid_live_inputs_are_excluded(patch,soc,turns,reason):
+    home={'enrolled':True,'medical':False,'cap_kwh':1.8,'last_telemetry_ts':1000}|patch
+    assert eligible(home,soc,turns,P,.19,1,now=1000)==(False,reason)
+
+
+def test_offline_scenario_without_clock_does_not_require_telemetry():
+    home={'enrolled':True,'medical':False,'cap_kwh':1.8}
+    assert eligible(home,.9,0,P,.19,1)[0]

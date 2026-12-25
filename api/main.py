@@ -186,7 +186,7 @@ def create_event(payload:EventCreate):
             con.execute('UPDATE event SET clock=?,start=?,solar_scenario=? WHERE id=?',
                         (start,c.iso(start),payload.solar_scenario,cur.lastrowid))
             con.execute("""UPDATE home SET last_telemetry_ts=? WHERE feeder_id=?
-                        AND online=1 AND last_telemetry_ts>=?""",(start,payload.feeder_id,clock-120))
+                        AND online=1 AND last_telemetry_ts BETWEEN ? AND ?""",(start,payload.feeder_id,clock-120,clock))
         deadline_rows=con.execute('''SELECT h.id,eq.recovery_deadline_minutes FROM home h
             LEFT JOIN home_equipment eq ON eq.home_id=h.id WHERE h.feeder_id=?''',
             (payload.feeder_id,)).fetchall()
