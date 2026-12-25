@@ -702,26 +702,32 @@ function RooftopLab() {
 function UtilityResponse({ eventId, phase, intervalCount }: { eventId: string; phase?: string; intervalCount: number }) {
   const [capacity, setCapacity] = useState('10');
   const [delay, setDelay] = useState('15');
+  const [ramp, setRamp] = useState('');
+  const [adjustments, setAdjustments] = useState<string[]>(() => Array(intervalCount).fill('0'));
   const [result, setResult] = useState<Data | null>(null);
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
-  useEffect(() => { setResult(null); setError(''); }, [intervalCount]);
-  const valid = capacity.trim() !== '' && Number.isFinite(Number(capacity)) && Number(capacity) >= 0 && Number(capacity) <= 10000;
+  useEffect(() => { setResult(null); setError(''); setAdjustments(Array(intervalCount).fill('0')); }, [intervalCount]);
+  const validRamp = ramp.trim() === '' || (Number.isFinite(Number(ramp)) && Number(ramp) >= 0 && Number(ramp) <= 10000);
+  const validAdjustments = adjustments.length === intervalCount && adjustments.every(value => value.trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= -10000 && Number(value) <= 10000);
+  const valid = validRamp && validAdjustments && capacity.trim() !== '' && Number.isFinite(Number(capacity)) && Number(capacity) >= 0 && Number(capacity) <= 10000;
   async function compare() {
     setPending(true); setResult(null); setError('');
-    try { setResult(await api(`/events/${eventId}/utility-response`, {capacity_kw:Number(capacity), delay_minutes:Number(delay)})); }
+    try { setResult(await api(`/events/${eventId}/utility-response`, {capacity_kw:Number(capacity), delay_minutes:Number(delay), shortfall_adjustments_kw:adjustments.map(Number), response_ramp_kw_per_interval:ramp.trim() === '' ? null : Number(ramp)})); }
     catch (e) { setError((e as Error).message); } finally { setPending(false); }
   }
   return <section className="panel block" data-tour="utility-response">
     <h2>What if the utility needs another response? [SIM]</h2>
-    <p>Explore an assumed independent response to {phase ? `phase ${phase}` : 'feeder'} shortfalls in the completed intervals. The delay starts at the first interval with a shortfall.</p>
+    <p>Explore a hypothetical {phase ? `phase ${phase}` : 'feeder'} shortage using recorded simulated delivery. Set an increase or decrease for each interval, then compare an independent response. Its delay starts at the first interval with a shortfall.</p>
     <div className="solar-controls"><label>Assumed response capacity (kW)<input type="number" min="0" max="10000" step="1" value={capacity} disabled={pending} onChange={e => { setCapacity(e.target.value); setResult(null); }} /></label>
-      <label>Response delay<select value={delay} disabled={pending} onChange={e => { setDelay(e.target.value); setResult(null); }}><option value="0">0 min</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label></div>
+      <label>Response delay<select value={delay} disabled={pending} onChange={e => { setDelay(e.target.value); setResult(null); }}><option value="0">0 min</option><option value="15">15 min</option><option value="30">30 min</option><option value="45">45 min</option><option value="60">60 min</option></select></label><label>Maximum response increase per 15 min (kW)<input type="number" min="0" max="10000" step="1" placeholder="No ramp cap" value={ramp} disabled={pending} onChange={e => { setRamp(e.target.value); setResult(null); }} /></label></div>
+    <div className="solar-controls">{adjustments.map((value, index) => <label key={index}>Shortage change at {index * 15} min (kW)<input type="number" min="-10000" max="10000" step="1" value={value} disabled={pending} onChange={e => { const next=adjustments.slice(); next[index]=e.target.value; setAdjustments(next); setResult(null); }} /></label>)}</div>
+    <p>Zero keeps the original request; positive values increase it and negative values decrease it, down to zero. Values are assumptions and do not change the event.</p>
     <button disabled={pending || !valid} onClick={compare}>Compare response</button>
-    {!valid && <p role="status">Enter a capacity from 0 to 10,000 kW.</p>}
+    {!valid && <p role="status">Enter valid capacity and ramp values from 0 to 10,000 kW, and interval changes from −10,000 to 10,000 kW.</p>}
     {error && <p role="alert">{error}</p>}
-    {result && <><div className="summary-cards"><Metric label="Original shortfall" value={`${number(result.shortfall_kwh,2)} kWh`} detail="Unmet energy before the assumed response" /><Metric label="Assumed response" value={`${number(result.response_kwh,2)} kWh`} detail="Hypothetical energy applied to the shortfall" /><Metric label="Still uncovered" value={`${number(result.remaining_kwh,2)} kWh`} detail="Shortfall remaining after the response" /><Metric label="Fully covered" value={`${number(result.covered_minutes)} min`} detail="Completed intervals covered by both responses" /></div>
-      <div className="table-wrap"><table><thead><tr><th>Interval starts</th><th>Original shortfall</th><th>Assumed response</th><th>Still uncovered</th></tr></thead><tbody>{result.intervals.map((row: Data) => <tr key={row.minute}><th>{row.minute} min</th><td>{number(row.shortfall_kw,2)} kW</td><td>{number(row.response_kw,2)} kW</td><td>{number(row.remaining_kw,2)} kW</td></tr>)}</tbody></table></div></>}
-    <p>This is a retrospective what-if, not a dispatch or guarantee. Capacity is assumed immediately available after the chosen delay, including on the target phase if applicable. No fuel, costs, ramping, voltage or protection are modelled. Results use 15-minute simulated interval values, not measured relief.</p>
+    {result && <><div className="summary-cards"><Metric label="Scenario shortfall" value={`${number(result.shortfall_kwh,2)} kWh`} detail="Unmet energy before the assumed response" /><Metric label="Assumed response" value={`${number(result.response_kwh,2)} kWh`} detail="Hypothetical energy applied to the shortfall" /><Metric label="Still uncovered" value={`${number(result.remaining_kwh,2)} kWh`} detail="Shortfall remaining after the response" /><Metric label="Fully covered" value={`${number(result.covered_minutes)} min`} detail="Completed intervals covered by both responses" /></div>
+      <div className="table-wrap"><table><thead><tr><th>Interval starts</th><th>Scenario request</th><th>Recorded simulated delivery</th><th>Scenario shortfall</th><th>Assumed response</th><th>Still uncovered</th></tr></thead><tbody>{result.intervals.map((row: Data) => <tr key={row.minute}><th>{row.minute} min</th><td>{number(row.request_kw,2)} kW</td><td>{number(row.delivered_kw,2)} kW</td><td>{number(row.shortfall_kw,2)} kW</td><td>{number(row.response_kw,2)} kW</td><td>{number(row.remaining_kw,2)} kW</td></tr>)}</tbody></table></div></>}
+    <p>This is a retrospective what-if, not a dispatch or guarantee. The response becomes available after the chosen delay, including on the target phase if applicable. An optional ramp cap limits its upward change each 15-minute interval; response can fall immediately. No fuel, costs, physical dynamics, voltage or protection are modelled. Results use recorded simulated delivery, not measured relief.</p>
   </section>;
 }

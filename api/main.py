@@ -303,6 +303,16 @@ def rooftop_comparison(payload: RooftopComparison):
 class UtilityResponseScenario(BaseModel):
     capacity_kw: float = Field(ge=0, le=10000, allow_inf_nan=False)
     delay_minutes: Literal[0,15,30,45,60] = 15
+    shortfall_adjustments_kw: list[float] | None = Field(default=None, min_length=1, max_length=4)
+    response_ramp_kw_per_interval: float | None = Field(default=None, ge=0, le=10000, allow_inf_nan=False)
+
+    @field_validator('shortfall_adjustments_kw')
+    @classmethod
+    def valid_adjustments(cls, values):
+        import math
+        if values is not None and any(not math.isfinite(value) or not -10000 <= value <= 10000 for value in values):
+            raise ValueError('Each adjustment must be finite and between -10000 and 10000 kW')
+        return values
 
 
 @app.post('/events/{eid}/utility-response')
@@ -313,8 +323,11 @@ def utility_response(eid: str, payload: UtilityResponseScenario):
         delivery=c.state(con,event)['delivery']
         if not delivery or not delivery['interval_kw']:
             raise HTTPException(409,'Complete a simulated interval before comparing a response')
+        if payload.shortfall_adjustments_kw is not None and len(payload.shortfall_adjustments_kw) != len(delivery['interval_kw']):
+            raise HTTPException(422,'Provide one adjustment for each completed interval')
         return compare_response(event['forecast_deficit_kw'], delivery['interval_kw'],
-                                payload.capacity_kw, payload.delay_minutes)
+                                payload.capacity_kw, payload.delay_minutes,
+                                payload.shortfall_adjustments_kw, payload.response_ramp_kw_per_interval)
 
 
 class RecoveryRequest(BaseModel):
