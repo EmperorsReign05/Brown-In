@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import './App.css';
+import { FailureWalkthrough } from './FailureWalkthrough';
 import { ReviewerTour } from './ReviewerTour';
 import { Landing } from './Landing';
 import { stops, Walkthrough } from './Walkthrough';
@@ -102,9 +103,10 @@ async function api(path: string, body?: Data, token?: string) {
 }
 
 export default function App() {
-  const [entry, setEntry] = useState<'landing' | 'console' | 'tour' | 'review' | 'audit'>('landing');
+  const [entry, setEntry] = useState<'landing' | 'console' | 'tour' | 'review' | 'failure' | 'audit'>('landing');
+  if (entry === 'failure') return <FailureWalkthrough apiBase={API} finish={() => setEntry('landing')} />;
   if (entry === 'review') return <ReviewerTour apiBase={API} finish={() => setEntry('landing')} fullTour={() => setEntry('tour')} />;
-  if (entry === 'landing') return <Landing startReview={() => setEntry('review')} openConsole={() => setEntry('console')} startTour={() => setEntry('tour')} openEvidence={() => setEntry('audit')} />;
+  if (entry === 'landing') return <Landing startFailure={() => setEntry('failure')} startReview={() => setEntry('review')} openConsole={() => setEntry('console')} startTour={() => setEntry('tour')} openEvidence={() => setEntry('audit')} />;
   return <Console key={entry} startGuide={entry === 'tour'} initialView={entry === 'audit' ? 'Audit & Limits' : 'Operations'} onHome={() => { setEntry('landing'); window.scrollTo(0,0); }} />;
 }
 
