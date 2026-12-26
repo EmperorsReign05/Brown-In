@@ -1,22 +1,28 @@
 """Matched synthetic two-event experiment; no physical grid or device control."""
 import numpy as np
 from twin import P, homes
-from rebound import charge_interval
+from rebound import charge_interval, phase_charge_interval
 
-VERSION='two-event-v2'
+VERSION='two-event-v3'
 
-def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, reach=1.0):
+def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, reach=1.0, phase_target=None, unknown_phase_fraction=0):
     p=P(seed=seed,enrol=enrollment); rng=np.random.default_rng(seed); sample=homes(rng,p)
     soc0=np.clip(rng.normal(.8,.08,p.n_homes),.35,1).tolist()
     loads=(sample['base']*sample['phi']).tolist(); caps=(sample['cap']*capacity_factor).tolist()
     reachable=(rng.random(p.n_homes)<reach).tolist()
     enrolled=sample['enr'].tolist(); medical=sample['med'].tolist()
-    shortage=[30.0,30.0+solar_drop_kw]; baseline=[150.,155.,160.,165.]; limit=170.
+    phase_labels=rng.choice(['A','B','C'],size=p.n_homes,p=[.2,.4,.4]).tolist()
+    known=(rng.random(p.n_homes)>=unknown_phase_fraction).tolist()
+    shares=[{label:1.0} if known[i] else {} for i,label in enumerate(phase_labels)]
+    shortage=([10.0,10.0+solar_drop_kw] if phase_target else [30.0,30.0+solar_drop_kw])
+    baseline=[150.,155.,160.,165.]; limit=170.
+    phase_baseline=[{'A':58.+slot,'B':45.+slot,'C':40.+slot} for slot in range(4)]
+    phase_limits={'A':60.,'B':60.,'C':60.}
     rows=[]
     for policy in ('baseline','naive','brownin'):
         soc=soc0.copy(); turns=[0]*p.n_homes; debt=[0.]*p.n_homes; results=[]; grid=0.; peak=None
         for event_no,target in enumerate(shortage):
-            candidates=[i for i in range(p.n_homes) if enrolled[i] and not medical[i] and reachable[i]]
+            candidates=[i for i in range(p.n_homes) if enrolled[i] and not medical[i] and reachable[i] and (not phase_target or shares[i].get(phase_target,0)>0)]
             if policy=='brownin':
                 candidates=[i for i in candidates if soc[i]-.07-loads[i]/(.85*caps[i])>.3 and turns[i]<p.turn_cap]
                 candidates.sort(key=lambda i:(turns[i],i))
@@ -27,14 +33,14 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
             selected=[]; offered=0.
             for i in candidates:
                 if offered>=target: break
-                selected.append(i);offered+=loads[i]
+                selected.append(i);offered+=loads[i]*(shares[i].get(phase_target,0) if phase_target else 1.)
             unmet=0.; served=0.; violations=set(); interval_power=[]
             for _ in range(4):
                 power=0.
                 for i in selected:
                     available=max(0.,soc[i]*caps[i])
                     battery=min(loads[i]*.25/.85,available)
-                    soc[i]-=battery/caps[i];debt[i]+=battery;power+=battery*.85/.25
+                    soc[i]-=battery/caps[i];debt[i]+=battery;power+=battery*.85/.25*(shares[i].get(phase_target,0) if phase_target else 1.)
                     if soc[i]<.3-1e-9: violations.add(i)
                 interval_power.append(power)
                 served+=power*.25;unmet+=max(0.,target-power)*.25
@@ -46,19 +52,29 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
                 if policy!='baseline':
                     before=debt.copy()
                     for slot,base in enumerate(baseline):
-                        draw=charge_interval(debt,loads,'immediate' if policy=='naive' else 'feeder_aware',slot,base,limit)
-                        grid+=draw*.25;peak=max(peak or 0,base+draw)
+                        if phase_target:
+                            draws=phase_charge_interval(debt,loads,shares,'immediate' if policy=='naive' else 'feeder_aware',slot,phase_baseline[slot],phase_limits)
+                            draw=sum(draws.values()); peak=max(peak or 0,max(phase_baseline[slot][key]+draws[key] for key in phase_limits))
+                        else:
+                            draw=charge_interval(debt,loads,'immediate' if policy=='naive' else 'feeder_aware',slot,base,limit)
+                            peak=max(peak or 0,base+draw)
+                        grid+=draw*.25
                     for i in range(p.n_homes): soc[i]=min(1.,soc[i]+(before[i]-debt[i])/caps[i])
         rows.append({'policy':policy,'events':results,'recharge_grid_kwh':grid,'recharge_peak_kw':peak,
                      'debt_after_second_kwh':sum(debt)})
     return {'label':'[SIM]','model_version':VERSION,'seed':seed,'enrollment':enrollment,
-            'solar_drop_kw':solar_drop_kw,'capacity_factor':capacity_factor,'reach':reach,'recovery_baseline_kw':baseline,'feeder_limit_kw':limit,'policies':rows}
+            'solar_drop_kw':solar_drop_kw,'capacity_factor':capacity_factor,'reach':reach,'phase_target':phase_target,
+            'unknown_phase_homes':sum(not value for value in known) if phase_target else None,
+            'phase_baseline_kw':phase_baseline if phase_target else None,'phase_limits_kw':phase_limits if phase_target else None,
+            'recovery_baseline_kw':baseline if not phase_target else None,'feeder_limit_kw':limit if not phase_target else None,'policies':rows}
 
 
 def scenario_matrix():
     scenarios={'reference':{},'low_participation':{'enrollment':.25},
                'aged_capacity':{'capacity_factor':.55},'communication_loss':{'reach':.6},
-               'higher_supply_gap':{'solar_drop_kw':15}}
+               'higher_supply_gap':{'solar_drop_kw':15},
+               'unbalanced_phase':{'phase_target':'A'},
+               'unknown_phase':{'phase_target':'A','unknown_phase_fraction':.3}}
     seeds=(42,1042,2042,3042,4042)
     runs=[]; summaries=[]
     for name,params in scenarios.items():
@@ -79,4 +95,4 @@ def scenario_matrix():
             'runs':runs,'summaries':summaries,
             'definitions':{'lower_tail':'10th percentile with linear interpolation across five seeded runs of minimum 15-minute relief in the second event; not a field firm-capacity guarantee.',
               'unmet':'Reduction gap integrated over one hour, not household unserved energy.',
-              'limits':'Synthetic two-event model; no phase, actual solar generation, household outage backup, field measurements or live hardware.'}}
+              'limits':'Synthetic two-event model; phase scenarios assume one phase per home and matching charger phase; no actual solar generation, household outage backup, field measurements or live hardware.'}}

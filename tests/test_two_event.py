@@ -33,7 +33,7 @@ def test_matrix_is_reproducible_and_reports_failures_and_percentiles():
     import numpy as np
     a=scenario_matrix()
     assert a==scenario_matrix()
-    assert len(a['runs'])==25 and len(a['summaries'])==15
+    assert len(a['runs'])==35 and len(a['summaries'])==21
     for row in a['summaries']:
         runs=[r for r in a['runs'] if r['scenario']==row['scenario']]
         values=[next(p for p in r['policies'] if p['policy']==row['policy'])['events'][1]['min_interval_kw'] for r in runs]
@@ -47,4 +47,14 @@ def test_matrix_api_works_in_public_mode(client,monkeypatch):
     monkeypatch.setenv('BROWNIN_PUBLIC_READ_ONLY','1')
     result=client.get('/evidence/two-event-matrix')
     assert result.status_code==200
-    assert len(result.json()['runs'])==25 and result.json()['source_fingerprint']
+    assert len(result.json()['runs'])==35 and result.json()['source_fingerprint']
+
+
+def test_phase_scenarios_use_target_phase_and_exclude_unknown_mapping():
+    known=experiment(42,.5,5,phase_target='A',unknown_phase_fraction=0)
+    unknown=experiment(42,.5,5,phase_target='A',unknown_phase_fraction=1)
+    assert known['phase_target']=='A' and unknown['unknown_phase_homes']==500
+    assert all(r['events'][0]['selected_homes']==0 for r in unknown['policies'])
+    assert known['policies'][2]['events'][0]['selected_homes']>0
+    assert known['policies'][0]['events'][1]['unmet_reduction_kwh']==15
+    assert known['phase_limits_kw']['A']==60
