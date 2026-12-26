@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import './App.css';
+import { Landing } from './Landing';
 import { stops, Walkthrough } from './Walkthrough';
 
 const API = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000';
@@ -51,7 +52,13 @@ async function api(path: string, body?: Data, token?: string) {
 }
 
 export default function App() {
-  const [view, setView] = useState<View>('Operations');
+  const [entry, setEntry] = useState<'landing' | 'console' | 'tour' | 'audit'>('landing');
+  if (entry === 'landing') return <Landing openConsole={() => setEntry('console')} startTour={() => setEntry('tour')} openEvidence={() => setEntry('audit')} />;
+  return <Console key={entry} startGuide={entry === 'tour'} initialView={entry === 'audit' ? 'Audit & Limits' : 'Operations'} onHome={() => { setEntry('landing'); window.scrollTo(0,0); }} />;
+}
+
+function Console({ startGuide, initialView, onHome }: { startGuide: boolean; initialView: View; onHome: () => void }) {
+  const [view, setView] = useState<View>(initialView);
   const [tour, setTour] = useState<number | null>(null);
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem('brownin-nav-collapsed') === 'yes'; }
@@ -64,6 +71,7 @@ export default function App() {
     try { localStorage.setItem('brownin-nav-collapsed', next ? 'yes' : 'no'); } catch { /* Storage is optional. */ }
   }
   const [welcome, setWelcome] = useState(() => {
+    if (startGuide || initialView === 'Audit & Limits') return false;
     try { return sessionStorage.getItem('brownin-walkthrough-offered') !== 'yes'; }
     catch { return true; }
   });
@@ -97,6 +105,8 @@ export default function App() {
     return () => { current=false; };
   }, [selected]);
   const [data, setData] = useState<Data | null>(null);
+  const guidedStarted = useRef(false);
+  useEffect(() => { if (startGuide && data && !guidedStarted.current) { guidedStarted.current = true; go(0); } }, [data, startGuide]);
   const [error, setError] = useState('');
   const [connected, setConnected] = useState<boolean | null>(null);
   const [notice, setNotice] = useState<{ view: View; text: string } | null>(null);
@@ -200,6 +210,7 @@ export default function App() {
       <button className="nav-toggle" onClick={toggleSidebar} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'} aria-expanded={!collapsed} title={collapsed ? 'Expand navigation' : 'Collapse navigation'}>{collapsed ? '›' : '‹'}</button>
       <button className="mobile-menu-toggle" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen} aria-controls="main-navigation">{menuOpen ? '×' : '☰'}</button></div>
       <nav id="main-navigation" aria-label="Main navigation">{views.map(v => <button key={v} data-view={v} aria-label={v} title={v} aria-current={view === v ? 'page' : undefined} className={view === v ? 'active' : ''} onClick={() => { setMenuOpen(false); if (tour !== null && stops[tour][1] === `[data-view="${v}"]`) go(tour + 1); else { setView(v); setTour(null); } }}><span className="nav-icon" aria-hidden="true">{viewIcons[v]}</span><span className="nav-label">{v}</span></button>)}</nav>
+      <button className="sidebar-home" onClick={onHome} title="Back to introduction"><span className="nav-icon" aria-hidden="true">←</span><span className="nav-label">Project overview</span></button>
       <button className="sidebar-walkthrough" aria-label="Site walkthrough" title="Site walkthrough" disabled={!data || busy} onClick={() => { setMenuOpen(false); go(0); }}><span className="nav-icon" aria-hidden="true">↗</span><span className="nav-label">Site walkthrough</span></button>
       <p className="operator">[SIM] Synthetic feeder lab<br />Seeded, local control room</p>
     </aside>
