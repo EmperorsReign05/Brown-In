@@ -12,3 +12,16 @@
 .review-page .review-note { font-size:13px; color:#526d60; }
 .review-page [role=alert] { color:#a33227; }
 .review-page button { min-height:44px; }
+
+.review-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:20px 0; }
+.review-summary div { padding:16px; border:1px solid #d3e1d9; border-radius:12px; background:#f3f7f4; }
+.review-summary dt { font-size:14px; font-weight:700; color:#123e35; }
+.review-summary dd { margin:6px 0 0; font-size:15px; line-height:1.5; }
+@media(max-width:600px) { .review-summary { grid-template-columns:1fr; } }
+
+.commercial-results { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.commercial-results article { padding:14px; background:#f3f7f4; border:1px solid #d3e1d9; border-radius:12px; }
+.commercial-results h3 { margin:0; }
+.commercial-results dl div { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 12px; padding:4px 0; }
+.commercial-results dd { margin:0; }
+@media(max-width:600px) { .commercial-results { grid-template-columns:1fr; } }

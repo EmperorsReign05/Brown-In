@@ -91,3 +91,7 @@
 
 
 - The two-event outage scenarios assume every household has backup for a subset of its appliances. If dispatch falls short, the model trips the affected line for that interval. Ordinary backup draws down charge until the inverter cutoff, and the remaining charge carries into the next event. Reserve violation counts cover dispatched homes. The five-seed range shows sensitivity within the simulated sample. Actual outage probability, household backup ownership, and firm capacity require field evidence.
+
+- The shared-infrastructure commercial case uses the first event from five seeded feeder simulations. It budgets full recharge and wear using the highest sampled battery draw and credits the lowest sampled delivery, capped at 30 kWh. It assumes repeatable events, compatible existing equipment and metering, and partial-delivery payment without penalties. Fees, utility value, costs and household compensation need independent validation. Household totals are pooled.
+
+- Demand response context and pilot design: [IEA, Efficient Grid-Interactive Buildings in India](https://www.iea.org/reports/efficient-grid-interactive-buildings-in-india) discusses shifting peak demand and aligning consumption with renewables. [RMI, Transforming Delhi’s Power Grid](https://rmi.org/app/uploads/dlm_uploads/2024/07/transforming_delhis_power_grid.pdf) assesses demand flexibility options for Delhi. BrownIn’s 40 events/year, ₹12/kWh utility value, credits, fee and fixed costs are model inputs that require utility and equipment-provider validation.

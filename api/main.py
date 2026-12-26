@@ -576,6 +576,12 @@ def cached_two_event_matrix():
     return {**scenario_matrix(),'source_fingerprint':source_fingerprint()}
 
 
+@app.get('/evidence/commercial-case')
+def commercial_case_evidence():
+    from api.commercial_case import commercial_comparison
+    return commercial_comparison()
+
+
 @app.get('/evidence/two-event-matrix')
 def two_event_matrix():
     return cached_two_event_matrix()

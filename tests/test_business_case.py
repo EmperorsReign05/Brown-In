@@ -89,3 +89,25 @@ def test_program_size_scales_energy_not_frequency_and_zero_break_even():
 
 def test_invalid_cost_dimension_is_rejected(client,proposed):
     assert client.post(f'/events/{proposed}/business-case',json={'cost_dimension':'other'}).status_code==422
+
+
+def test_shared_infrastructure_case_and_downside(client, monkeypatch):
+    monkeypatch.setenv('BROWNIN_PUBLIC_READ_ONLY', '1')
+    response = client.get('/evidence/commercial-case')
+    assert response.status_code == 200
+    base, lower, expensive, infrequent = response.json()['cases']
+    assert base['simulated_full_delivery_runs'] == base['runs'] == 5
+    assert base['credited_kwh'] == 30
+    assert base['worst_interval_kw'] >= 30
+    assert base['all_positive']
+    assert base['minimum_fee'] == 125
+    assert base['maximum_fee'] == 210
+    net = base['annual_net']
+    assert net['combined_net'] == pytest.approx(net['utility_net'] + net['aggregator_net'] + net['household_net'])
+    assert lower['credited_kwh'] < base['credited_kwh']
+    assert lower['annual_net']['utility_net'] < 0
+    assert not lower['all_positive']
+    for downside in (expensive, infrequent):
+        assert downside['annual_net']['aggregator_net'] < 0
+        assert downside['minimum_fee'] > downside['maximum_fee']
+        assert not downside['all_positive']
