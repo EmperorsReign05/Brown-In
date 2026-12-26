@@ -157,7 +157,7 @@ export function ReviewerTour({apiBase, finish, fullTour}: Props) {
     <section>
       <small>Quick walkthrough · Simulation · {complete ? "COMPLETE" : `STEP ${index+1} OF ${steps.length}`}</small>
       <progress value={index} max={steps.length} aria-label="Review progress" />
-      <h1 ref={heading} tabIndex={-1}>{complete ? 'What the trial showed' : steps[index][0]}</h1>
+      <h1 ref={heading} tabIndex={-1}>{complete ? 'Where BrownIn could pay off' : steps[index][0]}</h1>
       {index > 0 && !complete && <div className="review-result" role="status">{outcomes[index-1]}</div>}
       {index === 6 && <div className="review-solar">
         <h2>Sunny vs cloudy recharge</h2>
@@ -176,26 +176,30 @@ export function ReviewerTour({apiBase, finish, fullTour}: Props) {
           <p className="review-note">The model assigns panels to alternating trial participants. The sunny window starts one hour after reconnection and lasts two hours. Cloudy supply is 25% of sunny supply.</p>
         </> : solarUnavailable && <p role="status">Solar results are temporarily unavailable. You can continue the review.</p>}
       </div>}
+      {complete && <div className="review-business">
+        <p>The proposed service pays households for measured reductions in grid demand and uses compatible equipment already in place. The DISCOM pays an aggregator to run the programme across enough homes to share the operating costs.</p>
+        <div className="review-summary">
+          <div><h3>Shared-infrastructure programme</h3>
+            {sharedCase ? <>
+              <p>{sharedCase.all_positive ? 'All three groups gain under the model assumptions.' : 'At least one group loses under the model assumptions.'}</p>
+              <ul aria-label="Modelled annual net by group">
+                {([['DISCOM', 'utility_net'], ['Aggregator', 'aggregator_net'], ['Households combined', 'household_net']] as const).map(([label, key]) => {
+                  const net = sharedCase.annual_net[key];
+                  return <li key={key}>{label} <strong>{net < 0 ? '−' : ''}₹{format(Math.abs(net))}/year</strong></li>;
+                })}
+              </ul>
+              <p>Assumes {format(sharedCase.credited_kwh)} kWh paid per event, {sharedCase.assumptions.annual_events} events per year, and ₹{format(sharedCase.minimum_fee * sharedCase.assumptions.annual_events)} in annual fixed costs.</p>
+            </> : commercialLoading ? <p role="status">Loading the commercial case…</p> : <p>{commercialError || 'Commercial results are unavailable.'} <button onClick={loadCommercial}>Retry comparison</button></p>}
+          </div>
+          <div><h3>Small Phase A trial</h3><p>{outcomes[7]}</p><p>This separate scenario tests how BrownIn responds to a local shortage and a device failure. Under its own cost assumptions, it is too small to sustain as a standalone service.</p></div>
+        </div>
+      </div>}
       {complete && <dl className="review-summary">
         <div><dt>Safety</dt><dd>{outcomes[0]}</dd></div>
         <div><dt>Reliability</dt><dd>{outcomes[3]} {outcomes[6]}</dd></div>
         <div><dt>Recovery</dt><dd>{outcomes[4]}</dd></div>
-
       </dl>}
-      {complete && <div className="review-business">
-        <h2>Two business outcomes</h2>
-        <div className="review-summary">
-          <div><h3>Small Phase A trial</h3><p>{outcomes[7]}</p></div>
-          <div><h3>Shared-infrastructure programme</h3>
-            {sharedCase ? <>
-              <p>{sharedCase.all_positive ? 'All three groups gain under the model assumptions.' : 'At least one group loses under the model assumptions.'}</p>
-              <p>Annual net: utility ₹{format(sharedCase.annual_net.utility_net)}, operator ₹{format(sharedCase.annual_net.aggregator_net)}, households combined ₹{format(sharedCase.annual_net.household_net)}.</p>
-              <p>Assumes {format(sharedCase.credited_kwh)} kWh paid per event, {sharedCase.assumptions.annual_events} events per year, and ₹{format(sharedCase.minimum_fee * sharedCase.assumptions.annual_events)} in annual fixed costs using compatible equipment already in place.</p>
-            </> : commercialLoading ? <p role="status">Loading the commercial case…</p> : <p>{commercialError || 'Commercial results are unavailable.'} <button onClick={loadCommercial}>Retry comparison</button></p>}
-          </div>
-        </div>
-      </div>}
-      {complete ? <p>The two business cases use different simulated events. A pilot must confirm delivery, costs and what the utility would pay.</p> : <p>{steps[index][1]}</p>}
+      {complete ? <p>A pilot must confirm repeatable delivery, operating costs and what the DISCOM would pay.</p> : <p>{steps[index][1]}</p>}
       {error && <p role="alert">{error}</p>}
       <button className="primary" disabled={busy} onClick={complete || (error && !retryStep) ? reset : run}>
         {busy ? 'Running simulation…' : complete || (error && !retryStep) ? 'Start a fresh review' : error ? 'Retry connection' : steps[index][2]}
