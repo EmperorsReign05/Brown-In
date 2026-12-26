@@ -221,7 +221,7 @@ function Console({ startGuide, initialView, onHome }: { startGuide: boolean; ini
   const [waveCap, setWaveCap] = useState('');
   const validWaveCap = waveCap.trim() === '' || (Number.isFinite(Number(waveCap)) && Number(waveCap) > 0 && Number(waveCap) <= 10000);
   const validEventCap = eventCap.trim() === '' || (Number.isFinite(Number(eventCap)) && Number(eventCap) > 0 && Number(eventCap) <= 10000);
-  const create = () => act(async () => { const e = await api('/events', { feeder_id: selected, solar_scenario: scenario || null, target_phase: targetPhase || null, equipment_guard: equipmentGuard, profile_model: profileModel, ...(eventCap.trim() ? {max_active_kw:Number(eventCap)} : {}), ...(waveCap.trim() ? {max_wave_kw:Number(waveCap)} : {}), ...(profileModel ? {age_capacity_factor: Number(ageFactor), temperature_capacity_factor: Number(temperatureFactor)} : {}), ...(targetPhase ? {forecast_deficit_kw: Number(phaseShortage), target_transformer_id:transformer} : {}) }); await api(`/events/${e.event_id}/proposal`); }, 'Event proposed from the live safety envelope. [SIM]').then(ok => { if (ok) advance('[data-tour="create"]'); });
+  const create = () => act(async () => { const e = await api('/events', { feeder_id: selected, solar_scenario: scenario || null, target_phase: targetPhase || null, equipment_guard: equipmentGuard, profile_model: profileModel, ...(eventCap.trim() ? {max_active_kw:Number(eventCap)} : {}), ...(waveCap.trim() ? {max_wave_kw:Number(waveCap)} : {}), ...(profileModel ? {age_capacity_factor: Number(ageFactor), temperature_capacity_factor: Number(temperatureFactor)} : {}), ...(targetPhase ? {forecast_deficit_kw: Number(phaseShortage), target_transformer_id:transformer} : {}) }); await api(`/events/${e.event_id}/proposal`); }, 'Proposal ready. Check whether approval is available. [SIM]').then(ok => { if (ok) advance('[data-tour="create"]'); });
   const active = state && ['running', 'approved'].includes(state.status);
   const points = state?.series?.length ? state.series : f?.forecast || [];
   const visibleHomes = data?.homes.filter((h: Data) => (!filter || h.exclusion_reason === filter) && h.id.toLowerCase().includes(search.toLowerCase())) || [];
@@ -352,14 +352,14 @@ function Console({ startGuide, initialView, onHome }: { startGuide: boolean; ini
       </dialog>}
       {data && tour !== null && <Walkthrough index={tour} busy={busy}
         action={[2, 3, 4, 6, 8, 10, 11, 13, 16, 17, 19].includes(tour)}
-        hint={error || (data.publicReadOnly && [2,3,4,6,8].includes(tour) ? 'This public sample is read-only. Continue to explore, or run BrownIn locally to try this action.' : tour === 2 && active ? 'An event is already active. Continue to the next step.' :
+        hint={error || (data.publicReadOnly && [2,3,4,6,8].includes(tour) ? 'This public sample is read-only. Continue to explore, or run BrownIn locally to try this action.' : tour === 2 && active ? 'An event is already active.' :
           tour === 3 && proposal?.recommended_action === 'refuse_unsafe' ? 'The plan was refused. Continue to explore the other views.' :
-          tour === 3 && state?.status !== 'proposed' ? 'No plan awaits approval. Continue to the next step.' :
-          [4, 6].includes(tour) && !active ? 'No event is active. Continue to the next step.' :
+          tour === 3 && state?.status !== 'proposed' ? 'Create a proposal first.' :
+          [4, 6].includes(tour) && !active ? 'Approve an event first.' :
           tour === 19 && !['closed','aborted'].includes(state?.status) ? 'Finish an event to enable replay verification, or continue.' :
-          [8,9].includes(tour) && !state?.rebound?.policies ? 'Finish a new event to compare backup after recovery.' :
+          [8,9].includes(tour) && !state?.rebound?.policies ? 'Close an event first.' :
           tour === 8 && state?.applied_recovery?.slots === 16 ? 'Recovery is complete. Continue to the comparison.' :
-          tour === 7 && !['closed', 'aborted'].includes(state?.status) ? 'A summary appears after the event finishes.' : undefined)}
+          tour === 7 && !['closed', 'aborted'].includes(state?.status) ? 'Close the event to see recharge options.' : undefined)}
         move={offset => go(tour + offset)} exit={() => setTour(null)} />}
       <footer>BrownIn [SIM] · Local synthetic evidence. Physical and field validation remain untested.</footer>
     </main>
