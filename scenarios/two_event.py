@@ -4,9 +4,11 @@ from twin import P, homes
 from rebound import charge_interval, phase_charge_interval
 from policy import gini
 
-VERSION='two-event-v6'
+VERSION='two-event-v7'
 
-def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, reach=1.0, phase_target=None, unknown_phase_fraction=0, unknown_battery_fraction=0, mid_event_loss_fraction=0):
+def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, reach=1.0, phase_target=None, unknown_phase_fraction=0, unknown_battery_fraction=0, mid_event_loss_fraction=0, recovery_slots=4):
+    if not isinstance(recovery_slots,int) or isinstance(recovery_slots,bool) or not 0<=recovery_slots<=8:
+        raise ValueError('Recovery must be between zero and eight 15-minute intervals')
     p=P(seed=seed,enrol=enrollment); rng=np.random.default_rng(seed); sample=homes(rng,p)
     soc0=np.clip(rng.normal(.8,.08,p.n_homes),.35,1).tolist()
     loads=(sample['base']*sample['phi']).tolist(); caps=(sample['cap']*capacity_factor).tolist()
@@ -18,12 +20,12 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
     fails_mid_event=(rng.random(p.n_homes)<mid_event_loss_fraction).tolist()
     shares=[{label:1.0} if known[i] else {} for i,label in enumerate(phase_labels)]
     shortage=([10.0,10.0+solar_drop_kw] if phase_target else [30.0,30.0+solar_drop_kw])
-    baseline=[150.,155.,160.,165.]; limit=170.
-    phase_baseline=[{'A':58.+slot,'B':45.+slot,'C':40.+slot} for slot in range(4)]
+    baseline=[150.+5.*min(slot,3) for slot in range(recovery_slots)]; limit=170.
+    phase_baseline=[{'A':58.+min(slot,3),'B':45.+min(slot,3),'C':40.+min(slot,3)} for slot in range(recovery_slots)]
     phase_limits={'A':60.,'B':60.,'C':60.}
     rows=[]
     for policy in ('baseline','naive','brownin'):
-        soc=soc0.copy(); turns=[0]*p.n_homes; debt=[0.]*p.n_homes; results=[]; timeline=[]; grid=0.; peak=None; deadline_missed=0; released=0
+        soc=soc0.copy(); turns=[0]*p.n_homes; debt=[0.]*p.n_homes; results=[]; timeline=[]; grid=0.; peak=None; deadline_missed=None; released=0
         for event_no,target in enumerate(shortage):
             candidates=[i for i in range(p.n_homes) if enrolled[i] and not medical[i] and reachable[i] and (event_no == 0 or not fails_mid_event[i]) and (not phase_target or shares[i].get(phase_target,0)>0)]
             if policy=='brownin':
@@ -50,7 +52,7 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
                 interval_power.append(power)
                 served+=power*.25;unmet+=max(0.,target-power)*.25
                 timeline.append({'stage':'first_shortage' if event_no==0 else 'second_shortage',
-                    'minute_end':(0 if event_no==0 else 120)+15*(interval+1),
+                    'minute_end':(0 if event_no==0 else 60+15*recovery_slots)+15*(interval+1),
                     'request_kw':target,'delivered_kw':power,'gap_kw':max(0.,target-power),
                     'charging_kw':None,'network_kw':None,'debt_kwh':sum(debt)})
             for i in selected: turns[i]+=1
@@ -72,10 +74,14 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
                         network_kw=base+draw; phase_loads=None
                         if policy!='baseline': peak=max(peak or 0,network_kw)
                     grid+=draw*.25
+                    if slot==3: deadline_missed=sum(debt[i]>1e-9 for i in selected)
                     timeline.append({'stage':'recharge','minute_end':60+15*(slot+1),
                         'request_kw':None,'delivered_kw':None,'gap_kw':None,
                         'charging_kw':draw,'network_kw':network_kw,'phase_loads_kw':phase_loads,'debt_kwh':sum(debt)})
-                deadline_missed=sum(debt[i]>1e-9 for i in selected)
+                # If the second shortage starts before the one-hour deadline,
+                # no recharge occurs during it. First-event debt outstanding at
+                # its start therefore remains outstanding at the deadline.
+                if recovery_slots<4: deadline_missed=sum(debt[i]>1e-9 for i in selected)
                 for i in range(p.n_homes): soc[i]=min(1.,soc[i]+(before[i]-debt[i])/caps[i])
         pool=[turns[i] for i in range(p.n_homes) if enrolled[i] and not medical[i]]
         rows.append({'policy':policy,'events':results,'recharge_grid_kwh':grid,'recharge_peak_kw':peak,
@@ -85,7 +91,7 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
             'solar_drop_kw':solar_drop_kw,'capacity_factor':capacity_factor,'reach':reach,'phase_target':phase_target,
             'unknown_phase_homes':sum(not value for value in known) if phase_target else None,
             'unknown_battery_homes':sum(not value for value in battery_known),
-            'mid_event_loss_fraction':mid_event_loss_fraction,
+            'mid_event_loss_fraction':mid_event_loss_fraction,'recovery_slots':recovery_slots,
             'phase_baseline_kw':phase_baseline if phase_target else None,'phase_limits_kw':phase_limits if phase_target else None,
             'recovery_baseline_kw':baseline if not phase_target else None,'feeder_limit_kw':limit if not phase_target else None,'policies':rows}
 
@@ -97,7 +103,8 @@ def scenario_matrix():
                'unbalanced_phase':{'phase_target':'A'},
                'unknown_phase':{'phase_target':'A','unknown_phase_fraction':.3},
                'unknown_battery':{'unknown_battery_fraction':.3},
-               'mid_event_gateway_loss':{'mid_event_loss_fraction':.3}}
+               'mid_event_gateway_loss':{'mid_event_loss_fraction':.3},
+               'early_second_shortage':{'recovery_slots':2}}
     seeds=(42,1042,2042,3042,4042)
     runs=[]; summaries=[]
     for name,params in scenarios.items():
@@ -123,8 +130,8 @@ def scenario_matrix():
             'runs':runs,'summaries':summaries,
             'definitions':{'lower_tail':'10th percentile with linear interpolation across five seeded runs of minimum 15-minute relief in the second event; not a field firm-capacity guarantee.',
               'unmet':'Reduction gap integrated over one hour, not household unserved energy.',
-              'timeline':'Fifteen-minute interval end times: first shortage 0–60, recharge 60–120, second shortage 120–180. Debt is battery energy to restore at interval end; network load is available for feeder scenarios during recharge only.',
-              'deadline':'All first-event participants are assumed to request full restoration within one hour; missed if debt remains after recharge.',
+              'timeline':'Fifteen-minute interval end times: one-hour first shortage, zero to two hours of recharge, then a one-hour second shortage. Debt is battery energy to restore at interval end; network load is available for feeder scenarios during recharge only.',
+              'deadline':'All first-event participants are assumed to request full restoration within one hour; missed if first-event debt remains at that time. If the second shortage begins earlier, no charging occurs during it and first-event debt outstanding at its start is still outstanding at the deadline.',
               'gateway_loss':'A seeded subset of gateways fails after 30 minutes of the first event; selected homes release immediately in the model, receive no replacements and remain unreachable for the second event. Recharge is an idealized separate process, not controlled through the failed gateway.',
               'unknown_battery':'Reserve-aware selection excludes unknown battery data; naive selection ignores this information flag. Synthetic battery physics remain known to the simulator.',
               'limits':'Synthetic two-event model; phase scenarios assume one phase per home and matching charger phase; no actual solar generation, household outage backup, field measurements or live hardware.'}}

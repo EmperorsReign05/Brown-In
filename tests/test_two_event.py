@@ -33,7 +33,7 @@ def test_matrix_is_reproducible_and_reports_failures_and_percentiles():
     import numpy as np
     a=scenario_matrix()
     assert a==scenario_matrix()
-    assert len(a['runs'])==45 and len(a['summaries'])==27
+    assert len(a['runs'])==50 and len(a['summaries'])==30
     for row in a['summaries']:
         runs=[r for r in a['runs'] if r['scenario']==row['scenario']]
         values=[next(p for p in r['policies'] if p['policy']==row['policy'])['events'][1]['min_interval_kw'] for r in runs]
@@ -47,7 +47,7 @@ def test_matrix_api_works_in_public_mode(client,monkeypatch):
     monkeypatch.setenv('BROWNIN_PUBLIC_READ_ONLY','1')
     result=client.get('/evidence/two-event-matrix')
     assert result.status_code==200
-    assert len(result.json()['runs'])==45 and result.json()['source_fingerprint']
+    assert len(result.json()['runs'])==50 and result.json()['source_fingerprint']
 
 
 def test_phase_scenarios_use_target_phase_and_exclude_unknown_mapping():
@@ -128,3 +128,37 @@ def test_timeline_reconciles_events_recharge_and_carried_debt(phase):
             assert points[4]['network_kw']>=points[4]['charging_kw']
         if row['policy']=='baseline':
             assert all(p['charging_kw']==0 and p['debt_kwh']==0 for p in points[4:8])
+
+
+@pytest.mark.parametrize('slots',[0,2,4,8])
+def test_variable_recovery_window_and_deadline(slots):
+    result=experiment(42,.5,5,recovery_slots=slots)
+    assert result['recovery_slots']==slots
+    for policy in result['policies']:
+        points=policy['timeline']
+        assert len(points)==8+slots
+        assert points[-1]['minute_end']==120+15*slots
+        assert sum(p['charging_kw']*.25 for p in points if p['stage']=='recharge')==pytest.approx(policy['recharge_grid_kwh'])
+        assert isinstance(policy['one_hour_deadline_misses'],int)
+        assert 0<=policy['one_hour_deadline_misses']<=policy['events'][0]['selected_homes']
+        if slots==0: assert policy['one_hour_deadline_misses']==policy['events'][0]['selected_homes']
+        assert points[-1]['debt_kwh']==pytest.approx(policy['debt_after_second_kwh'])
+
+
+def test_short_window_and_gateway_fault_api(client,monkeypatch):
+    monkeypatch.setenv('BROWNIN_PUBLIC_READ_ONLY','1')
+    result=client.get('/evidence/two-event?recovery_slots=2&mid_event_loss_fraction=1')
+    assert result.status_code==200
+    data=result.json()
+    assert data['recovery_slots']==2
+    assert data['policies'][2]['mid_event_releases']>0
+    assert data['policies'][2]['events'][1]['selected_homes']==0
+    assert 0 <= data['policies'][2]['one_hour_deadline_misses'] <= data['policies'][2]['events'][0]['selected_homes']
+    assert client.get('/evidence/two-event?recovery_slots=9').status_code==422
+    assert client.get('/evidence/two-event?mid_event_loss_fraction=1.1').status_code==422
+
+
+def test_early_shortage_matrix_deadline_is_evaluated():
+    from scenarios.two_event import scenario_matrix
+    rows=[r for r in scenario_matrix()['summaries'] if r['scenario']=='early_second_shortage']
+    assert len(rows)==3 and all(r['mean_deadline_misses'] is not None for r in rows)
