@@ -48,13 +48,17 @@ def inject(con,e,kind,count,home_id):
             d=dict(con.execute('SELECT * FROM dispatch WHERE event_id=? AND home_id=?',(e['id'],h['id'])).fetchone())
             c.release(con,e,d,'GATEWAY_LOSS','unreachable')
             con.execute('INSERT INTO ticket(home_id,event_id,due_ts) VALUES(?,?,?)',(h['id'],e['id'],e['clock']+86400))
-    elif kind in ('missing_soc','consent_loss','medical_change'):
+    elif kind in ('missing_soc','consent_loss','medical_change','invalid_capacity'):
         ids={d['home_id'] for d in c.confirmed(con,e)}
         selected=[h for h in hs if h['id'] in ids][:count]
         if not selected: raise HTTPException(409,'This fault requires a confirmed open relay')
         for h in selected:
             if kind=='missing_soc':
                 con.execute('UPDATE home SET soc_est=NULL WHERE id=?',(h['id'],))
+            elif kind=='invalid_capacity':
+                if e.get('profile_model'):
+                    raise HTTPException(409,'Capacity fault applies to events without frozen battery profiles')
+                con.execute('UPDATE home SET cap_kwh=0 WHERE id=?',(h['id'],))
             elif kind=='consent_loss':
                 con.execute('UPDATE home SET enrolled=0 WHERE id=?',(h['id'],))
             else:

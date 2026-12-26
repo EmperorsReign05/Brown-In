@@ -89,7 +89,10 @@ def event_reserve(e, home_id):
 def event_battery_spec(e, home):
     """Use a frozen simulation profile or the original common assumptions."""
     if not e.get('profile_model'):
-        return {'capacity_kwh':home['cap_kwh'], 'discharge_efficiency':DISCHARGE_EFFICIENCY,
+        capacity=home.get('cap_kwh'); load=home.get('backed_kw')
+        if any(not isinstance(v,(int,float)) or not math.isfinite(v) or v <= 0 for v in (capacity,load)):
+            return None
+        return {'capacity_kwh':capacity, 'discharge_efficiency':DISCHARGE_EFFICIENCY,
                 'charge_efficiency':.90, 'max_charge_kw':home['backed_kw']}
     spec=json.loads(e.get('battery_snapshot_json') or '{}').get(str(home['id']))
     if not isinstance(spec,dict):
@@ -330,7 +333,7 @@ def approve(con,e):
     snapshot(con,e)
     return state(con,e)
 
-def active_data_issue(home, clock):
+def active_data_issue(home, clock, event=None):
     """Check the active simulated reading before heartbeat refresh or arithmetic."""
     if home.get('medical') != 0:
         return 'MEDICAL_PROTECTED'
@@ -340,6 +343,14 @@ def active_data_issue(home, clock):
         return 'REVOKED_MID_EVENT'
     if home.get('online') != 1:
         return 'GATEWAY_LOSS'
+    event=event or {}
+    load=home.get('backed_kw')
+    if not isinstance(load,(int,float)) or not math.isfinite(load) or load <= 0:
+        return 'BATTERY_DATA_INVALID'
+    if not event.get('profile_model'):
+        capacity=home.get('cap_kwh')
+        if not isinstance(capacity,(int,float)) or not math.isfinite(capacity) or capacity <= 0:
+            return 'BATTERY_DATA_INVALID'
     timestamp=home.get('last_telemetry_ts')
     if not isinstance(timestamp,(int,float)) or not math.isfinite(timestamp):
         return 'TELEMETRY_UNKNOWN'
@@ -357,7 +368,7 @@ def active_data_issue(home, clock):
 def release_invalid_active(con,e):
     for dispatch in confirmed(con,e):
         home=dict(con.execute('SELECT * FROM home WHERE id=?',(dispatch['home_id'],)).fetchone())
-        reason=active_data_issue(home,e['clock'])
+        reason=active_data_issue(home,e['clock'],e)
         if reason:
             release(con,e,dispatch,reason,'unreachable' if reason=='GATEWAY_LOSS' else 'relay_confirmed_closed')
 
@@ -444,10 +455,12 @@ def finish(con,e,status):
             e['clock']+=900
             con.execute('UPDATE event SET clock=? WHERE id=?',(e['clock'],e['id']))
             con.execute('UPDATE home SET last_telemetry_ts=? WHERE feeder_id=? AND online=1 AND last_telemetry_ts BETWEEN ? AND ?',(e['clock'],e['feeder_id'],e['clock']-1020,e['clock']-900))
-    participants=con.execute('''SELECT h.backed_kw FROM dispatch d JOIN home h ON h.id=d.home_id
+    participants=con.execute('''SELECT h.backed_kw,h.cap_kwh FROM dispatch d JOIN home h ON h.id=d.home_id
         WHERE d.event_id=? AND d.kwh>0''',(e['id'],)).fetchall()
-    if any(not isinstance(row['backed_kw'],(int,float)) or not math.isfinite(row['backed_kw']) or row['backed_kw'] <= 0 for row in participants):
-        audit(con,e,'recovery_unavailable',{'reason':'INVALID_BACKED_LOAD'})
+    invalid_load=any(not isinstance(row['backed_kw'],(int,float)) or not math.isfinite(row['backed_kw']) or row['backed_kw'] <= 0 for row in participants)
+    invalid_capacity=not e.get('profile_model') and any(not isinstance(row['cap_kwh'],(int,float)) or not math.isfinite(row['cap_kwh']) or row['cap_kwh'] <= 0 for row in participants)
+    if invalid_load or invalid_capacity:
+        audit(con,e,'recovery_unavailable',{'reason':'INVALID_BACKED_LOAD' if invalid_load else 'INVALID_BATTERY_CAPACITY'})
         con.execute('UPDATE event SET rebound_json=NULL,end=? WHERE id=?',(iso(e['clock']),e['id']))
         e['rebound_json']=None
         transition(con,e,status)
@@ -551,7 +564,7 @@ def recover(con, event, policy, start_slot, slots):
     for h in homes:
         spec=event_battery_spec(event,dict(h))
         if spec is None:
-            raise HTTPException(409,'Saved battery profile is incomplete')
+            raise HTTPException(409,'Cannot apply recovery: a participating battery capacity, backed load or saved profile is invalid')
         specs.append(spec)
     debts = ([row['remaining_kwh'] for row in prior['homes']] if prior else
              [h['kwh'] / spec['discharge_efficiency'] for h,spec in zip(homes,specs)])
