@@ -106,3 +106,25 @@ def test_matrix_fault_summary_matches_runs():
         policies=[next(p for p in run['policies'] if p['policy']==summary['policy']) for run in runs]
         assert summary['mean_first_gap_kwh']==pytest.approx(np.mean([p['events'][0]['unmet_reduction_kwh'] for p in policies]))
         assert summary['mean_mid_event_releases']==pytest.approx(np.mean([p['mid_event_releases'] for p in policies]))
+
+
+@pytest.mark.parametrize('phase',[None,'A'])
+def test_timeline_reconciles_events_recharge_and_carried_debt(phase):
+    result=experiment(42,.5,5,phase_target=phase)
+    for row in result['policies']:
+        points=row['timeline']
+        assert len(points)==12
+        assert [p['minute_end'] for p in points]==list(range(15,181,15))
+        assert [p['stage'] for p in points]==['first_shortage']*4+['recharge']*4+['second_shortage']*4
+        for start,event in ((0,row['events'][0]),(8,row['events'][1])):
+            assert sum(p['delivered_kw']*.25 for p in points[start:start+4])==pytest.approx(event['delivered_kwh'])
+            assert sum(p['gap_kw']*.25 for p in points[start:start+4])==pytest.approx(event['unmet_reduction_kwh'])
+        assert sum(p['charging_kw']*.25 for p in points[4:8])==pytest.approx(row['recharge_grid_kwh'])
+        assert points[-1]['debt_kwh']==pytest.approx(row['debt_after_second_kwh'])
+        assert points[7]['debt_kwh']<=points[3]['debt_kwh']+1e-9
+        if phase:
+            assert set(points[4]['phase_loads_kw'])=={'A','B','C'}
+        else:
+            assert points[4]['network_kw']>=points[4]['charging_kw']
+        if row['policy']=='baseline':
+            assert all(p['charging_kw']==0 and p['debt_kwh']==0 for p in points[4:8])
