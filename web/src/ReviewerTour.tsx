@@ -20,6 +20,7 @@ export function ReviewerTour({apiBase, finish, fullTour}: Props) {
   const [results, setResults] = useState<Result[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [retryStep, setRetryStep] = useState(false);
   const session = useRef('');
   const heading = useRef<HTMLHeadingElement>(null);
   const index = results.length;
@@ -36,12 +37,21 @@ export function ReviewerTour({apiBase, finish, fullTour}: Props) {
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(30000),
     });
-    if (!response.ok) throw new Error('The simulation could not finish this step. Start a fresh review to retry.');
+    if (response.status === 410) throw new Error('This temporary review expired or the server restarted. Start a fresh review.');
+    if (response.status === 503 && path === '/demo/session') {
+      throw new Error('All temporary demos are in use. Wait a moment and try again.');
+    }
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      const detail = typeof payload?.detail === 'string' ? ` ${payload.detail}` : '';
+      throw new Error(`The API returned HTTP ${response.status}.${detail}`);
+    }
     return response.json();
   }
 
   async function run() {
     setBusy(true);
+    setError('');
     try {
       if (!session.current) {
         const health = await request('/healthz');
@@ -72,7 +82,12 @@ export function ReviewerTour({apiBase, finish, fullTour}: Props) {
       }
       setResults([...results, result]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Simulation unavailable.');
+      // Retry before a session exists. Once a write may have reached the server,
+      // start from clean state so an approval, fault or interval is never repeated.
+      setRetryStep(!session.current);
+      setError(e instanceof TypeError || (e instanceof DOMException && e.name === 'TimeoutError')
+        ? 'The simulation API could not be reached in time. The server may still be starting.'
+        : e instanceof Error ? e.message : 'Simulation unavailable.');
     } finally {
       setBusy(false);
     }
@@ -105,8 +120,8 @@ export function ReviewerTour({apiBase, finish, fullTour}: Props) {
       {index > 0 && <div className="review-result" role="status">{outcomes[index-1]}</div>}
       {complete ? <p>The phase trial and the homepage feeder comparison use different scenarios. Hardware and field performance require independent testing.</p> : <p>{steps[index][1]}</p>}
       {error && <p role="alert">{error}</p>}
-      <button className="primary" disabled={busy} onClick={complete || error ? reset : run}>
-        {busy ? 'Running simulation…' : complete || error ? 'Start a fresh review' : steps[index][2]}
+      <button className="primary" disabled={busy} onClick={complete || (error && !retryStep) ? reset : run}>
+        {busy ? 'Running simulation…' : complete || (error && !retryStep) ? 'Start a fresh review' : error ? 'Retry connection' : steps[index][2]}
       </button>
       {complete && <details><summary>Economic assumptions</summary>
         <p>Per delivered kWh: ₹10 utility value and ₹8 household credit. Electricity losses cost ₹8 per kWh and battery wear costs ₹1 per battery kWh. The aggregator receives ₹100 per event and pays ₹5,000 per year for operations and verification, plus installation. Credits and fees cancel in the combined net.</p>

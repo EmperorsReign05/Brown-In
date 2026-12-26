@@ -39,14 +39,29 @@ const commissioning = [['consent', 'Consent recorded'], ['isolation', 'Circuit i
 const number = (n: number | undefined, digits = 1) => n == null ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: digits });
 const validCharge = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
 const chargeLabel = (value: unknown, hindi = false) => validCharge(value) ? `${number(value * 100)}%` : hindi ? 'अज्ञात' : 'Unknown';
+const expiredSessionMessage = 'This demo session expired. Start a fresh demo to continue.';
 let sessionPromise: Promise<string | null> | null = null;
+let sessionExpired = false;
 function demoSession(): Promise<string | null> {
   if (!sessionPromise) sessionPromise = (async () => {
-    const health=await fetch(`${API}/healthz`, {signal:AbortSignal.timeout(20000)});
+    const health=await fetch(`${API}/healthz`, {cache:'no-store',signal:AbortSignal.timeout(20000)});
     if (!health.ok || !(await health.json()).isolated_demo) return null;
     let saved: string | null = null;
     try { saved=sessionStorage.getItem('brownin-demo-session'); } catch { /* Use in-memory session. */ }
-    if (saved) return saved;
+    if (saved) {
+      const check = await fetch(`${API}/healthz`, {
+        headers: {'X-BrownIn-Session': saved},
+        cache: 'no-store',
+        signal: AbortSignal.timeout(20000),
+      });
+      if (check.status === 410) {
+        sessionExpired = true;
+        try { sessionStorage.removeItem('brownin-demo-session'); } catch { /* Storage optional. */ }
+        throw new Error(expiredSessionMessage);
+      }
+      if (!check.ok) throw new Error('Could not verify the demo session.');
+      return saved;
+    }
     const response=await fetch(`${API}/demo/session`, {method:'POST',signal:AbortSignal.timeout(30000)});
     if (!response.ok) return null; // Shared public fallback remains read-only.
     const created=await response.json();
@@ -55,18 +70,30 @@ function demoSession(): Promise<string | null> {
   })().catch(error => { sessionPromise=null; throw error; });
   return sessionPromise;
 }
-function restartDemo() {
+function clearDemoSession() {
   try { sessionStorage.removeItem('brownin-demo-session'); } catch { /* Storage optional. */ }
   sessionPromise=null;
+  sessionExpired=false;
+}
+function restartDemo() {
+  clearDemoSession();
   window.location.reload();
 }
 async function api(path: string, body?: Data, token?: string) {
+  if (sessionExpired) throw new Error(expiredSessionMessage);
   let response: Response;
-  try { const session=await demoSession(); response = await fetch(`${API}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', ...(session ? { 'X-BrownIn-Session': session } : {}), ...(token ? { 'Idempotency-Key': token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000) }); }
-  catch { throw new Error('API offline or timed out. Start the FastAPI controller, then retry.'); }
+  const currentSession = demoSession();
+  try { const session=await currentSession; response = await fetch(`${API}${path}`, { cache:'no-store', method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', ...(session ? { 'X-BrownIn-Session': session } : {}), ...(token ? { 'Idempotency-Key': token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000) }); }
+  catch { if (sessionExpired) throw new Error(expiredSessionMessage); throw new Error('API offline or timed out. Start the FastAPI controller, then retry.'); }
+  if (response.status === 410) {
+    if (sessionPromise === currentSession) {
+      sessionExpired = true;
+      try { sessionStorage.removeItem('brownin-demo-session'); } catch { /* Storage optional. */ }
+    }
+    throw new Error(expiredSessionMessage);
+  }
   const result = await response.json();
   if (!response.ok) {
-    if (response.status === 410) throw new Error('This demo session expired. Choose Start a fresh demo to begin again.');
     const detail = result.detail;
     const error = new Error(typeof detail === 'string' ? detail : detail?.code || `Request rejected (${response.status})`);
     Object.assign(error, { status: response.status, code: detail?.code }); throw error;
@@ -99,10 +126,12 @@ function Console({ startGuide, initialView, onHome }: { startGuide: boolean; ini
     try { return sessionStorage.getItem('brownin-walkthrough-offered') !== 'yes'; }
     catch { return true; }
   });
+  const [error, setError] = useState('');
+  const expired = error === expiredSessionMessage;
   const welcomeDialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (welcome) welcomeDialog.current?.showModal();
-  }, [welcome]);
+    if (welcome && !expired) welcomeDialog.current?.showModal();
+  }, [welcome, expired]);
   function dismissWelcome() {
     try { sessionStorage.setItem('brownin-walkthrough-offered', 'yes'); } catch { /* Storage is optional. */ }
     setWelcome(false);
@@ -131,7 +160,6 @@ function Console({ startGuide, initialView, onHome }: { startGuide: boolean; ini
   const [data, setData] = useState<Data | null>(null);
   const guidedStarted = useRef(false);
   useEffect(() => { if (startGuide && data && !guidedStarted.current) { guidedStarted.current = true; go(0); } }, [data, startGuide]);
-  const [error, setError] = useState('');
   const [connected, setConnected] = useState<boolean | null>(null);
   const [notice, setNotice] = useState<{ view: View; text: string } | null>(null);
   useEffect(() => {
@@ -166,7 +194,7 @@ function Console({ startGuide, initialView, onHome }: { startGuide: boolean; ini
       const [state, proposal, safety] = eventId ? await Promise.all([api(`/events/${eventId}/state`), api(`/events/${eventId}/proposal`), api(`/events/${eventId}/safety-case`)]) : [null, null, null];
       if (version !== request.current || !mounted.current) return;
       setData({ feeders: feeders.feeders, feeder, homes: homes.homes, receipts: receipts.receipts, credits, faults: faults.tickets, evidence, publicReadOnly:health.public_read_only, isolatedDemo:health.isolated_demo && !health.public_read_only, eventId, state, proposal, safety }); setConnected(true); setError('');
-    } catch (e) { if (version === request.current && mounted.current) { setConnected(false); setError((e as Error).message); } }
+    } catch (e) { if (version === request.current && mounted.current) { setConnected(false); if ((e as Error).message === expiredSessionMessage) setData(null); setError((e as Error).message); } }
     finally { if (version === request.current && mounted.current) setLoading(false); }
   }
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; request.current++; }; }, []);
@@ -240,14 +268,14 @@ function Console({ startGuide, initialView, onHome }: { startGuide: boolean; ini
     </aside>
     <main className="workspace" id="main"><header className="page-header"><div><h1>{view}</h1><p>Feeder {selected} · Synthetic data, emulated relays</p></div><div className="header-controls"><span className="simulation-badge">SIMULATION</span>{f?.simulated_time && <span className="sim-clock">Simulated time<br /><b>{new Date(f.simulated_time).toLocaleString('en-IN', {timeZone:'Asia/Kolkata', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hour12:false})} IST</b></span>}<label>Feeder<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}>{data?.feeders?.length ? data.feeders.map((x: Data) => <option key={x.id}>{x.id}</option>) : <option>{selected}</option>}</select></label><span className={`live${connected === false ? ' offline' : ''}`}>{loading || connected === null ? 'Connecting…' : connected ? 'API connected' : 'Connection issue'}</span></div></header>
       {data?.publicReadOnly && <div className="message" role="status"><b>Public read-only sample.</b> Event controls and saved changes are disabled for all visitors. Run BrownIn locally for the interactive walkthrough. Charts and read-only comparisons use simulated data.</div>}
-      {data?.isolatedDemo && <div className="message" role="status">[SIM] Your temporary demo is separate from other visitors. It expires after one hour of inactivity. <button onClick={restartDemo}>Start a fresh demo</button></div>}
-      {error && <div className="message error" role="alert">{error} {error.includes('session expired') && <button onClick={restartDemo}>Start a fresh demo</button>} <button disabled={busy} onClick={() => void load()}>Retry connection</button></div>}
+      {data?.isolatedDemo && !expired && <div className="message" role="status">[SIM] Your temporary demo is separate from other visitors. It expires after one hour of inactivity. <button onClick={restartDemo}>Start a fresh demo</button></div>}
+      {error && <div className="message error" role="alert">{error} {expired ? <button disabled={loading || busy} onClick={() => { clearDemoSession(); dismissWelcome(); setLoading(true); void load(); }}>Start a fresh demo</button> : <button disabled={busy} onClick={() => void load()}>Retry connection</button>}</div>}
       {notice?.view === view && <div className="message confirmation" role="status">
         <span aria-hidden="true">✓</span>{notice.text}
         <button aria-label="Dismiss confirmation" onClick={() => setNotice(null)}>×</button>
       </div>}
       {loading && <p role="status">Loading feeder, household and event records…</p>}
-      {!loading && !data && <section className="panel block"><h2>Controller unavailable</h2><p>Start the API to load the feeder. Use Retry connection above.</p></section>}
+      {!loading && !data && !expired && <section className="panel block"><h2>Controller unavailable</h2><p>Start the API to load the feeder. Use Retry connection above.</p></section>}
       {data && <>
         {view === 'Operations' && <>
           <section className="summary-cards"><Metric label="Reduction needed" value={`${number(state?.deficit_kw ?? f.deficit_kw)} kW`} detail={state?.target_phase ? `Phase ${state.target_phase} shortage` : "Forecast shortage on the shared line"} /><Metric label="Safely available" value={`${number((state?.target_phase || state?.equipment_guard) ? proposal?.safely_eligible_kw : f.available_kw)} kW`} detail="Estimated from eligible homes" /><Metric label="Confirmed now" value={`${number(state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0)} kW`} detail={state?.target_phase ? "Estimated on target phase from simulated switches" : "Simulated homes currently on battery"} /><Metric label="Peak confirmed" value={`${number(peakRelief)} kW`} detail={state?.target_phase ? "Highest estimated phase reduction, not measured" : "Highest recorded event snapshot, not a duration guarantee"} /></section>
@@ -345,7 +373,7 @@ function Console({ startGuide, initialView, onHome }: { startGuide: boolean; ini
           <section className="panel block limits"><h2>Honest Limits</h2><ul>{data.evidence.limits.split('\n').filter((line: string) => line.startsWith('- ')).map((line: string) => <li key={line}>{line.slice(2)}</li>)}</ul></section>
         </>}
       </>}
-      {welcome && <dialog ref={welcomeDialog} className="welcome-dialog" aria-labelledby="welcome-title" onCancel={event => { event.preventDefault(); dismissWelcome(); }}>
+      {welcome && !expired && <dialog ref={welcomeDialog} className="welcome-dialog" aria-labelledby="welcome-title" onCancel={event => { event.preventDefault(); dismissWelcome(); }}>
         <p className="welcome-label">WELCOME TO BROWNIN</p>
         <h2 id="welcome-title">Explore how BrownIn works</h2>
         <p>A shared line is short of power. In this simulation, willing homes use their batteries briefly so their neighbours can stay connected. Follow the steps to plan an event, see what happened, and check the evidence. All homes and devices are simulated.</p>
