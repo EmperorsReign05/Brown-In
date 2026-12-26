@@ -574,12 +574,12 @@ def two_event_matrix():
 
 
 @app.get('/evidence/two-event')
-def two_event_evidence(seed: int = 42, enrollment: float = .5, solar_drop_kw: float = 5, recovery_slots: int = 4, mid_event_loss_fraction: float = 0):
+def two_event_evidence(seed: int = 42, enrollment: float = .5, solar_drop_kw: float = 5, recovery_slots: int = 4, mid_event_loss_fraction: float = 0, outage_model: bool = False):
     from scenarios.two_event import experiment
     if not 0 <= seed <= 100000 or not np.isfinite(enrollment) or not 0 <= enrollment <= 1 or not np.isfinite(solar_drop_kw) or not 0 <= solar_drop_kw <= 100 or not 0 <= recovery_slots <= 8 or not np.isfinite(mid_event_loss_fraction) or not 0 <= mid_event_loss_fraction <= 1:
         raise HTTPException(422,'Invalid synthetic scenario inputs')
     from verification import source_fingerprint
-    return {**experiment(seed,enrollment,solar_drop_kw,recovery_slots=recovery_slots,mid_event_loss_fraction=mid_event_loss_fraction),'source_fingerprint':source_fingerprint()}
+    return {**experiment(seed,enrollment,solar_drop_kw,recovery_slots=recovery_slots,mid_event_loss_fraction=mid_event_loss_fraction,outage_model=outage_model),'source_fingerprint':source_fingerprint()}
 
 
 @app.get('/evidence/matched-month')
