@@ -33,7 +33,7 @@ def test_matrix_is_reproducible_and_reports_failures_and_percentiles():
     import numpy as np
     a=scenario_matrix()
     assert a==scenario_matrix()
-    assert len(a['runs'])==40 and len(a['summaries'])==24
+    assert len(a['runs'])==45 and len(a['summaries'])==27
     for row in a['summaries']:
         runs=[r for r in a['runs'] if r['scenario']==row['scenario']]
         values=[next(p for p in r['policies'] if p['policy']==row['policy'])['events'][1]['min_interval_kw'] for r in runs]
@@ -47,7 +47,7 @@ def test_matrix_api_works_in_public_mode(client,monkeypatch):
     monkeypatch.setenv('BROWNIN_PUBLIC_READ_ONLY','1')
     result=client.get('/evidence/two-event-matrix')
     assert result.status_code==200
-    assert len(result.json()['runs'])==40 and result.json()['source_fingerprint']
+    assert len(result.json()['runs'])==45 and result.json()['source_fingerprint']
 
 
 def test_phase_scenarios_use_target_phase_and_exclude_unknown_mapping():
@@ -81,3 +81,28 @@ def test_matrix_export_recomputes_and_detects_changes(client, monkeypatch):
     bundle['source_fingerprint']='wrong'
     assert not verify_export(bundle)['source_matches']
     with pytest.raises(ValueError): verify_export({'model_version':'other'})
+
+
+def test_mid_event_gateway_loss_releases_homes_and_carries_unavailability():
+    intact=experiment(42,.5,5,mid_event_loss_fraction=0)
+    faulted=experiment(42,.5,5,mid_event_loss_fraction=1)
+    for good,failed in zip(intact['policies'],faulted['policies']):
+        assert failed['mid_event_releases']==failed['events'][0]['selected_homes']
+        assert failed['events'][1]['selected_homes']==0
+        assert failed['events'][0]['unmet_reduction_kwh']>=15
+        assert failed['events'][0]['shortfall_minutes']>=30
+        assert failed['events'][0]['delivered_kwh']<=good['events'][0]['delivered_kwh']
+        assert failed['events'][1]['unmet_reduction_kwh']==35
+    assert faulted==experiment(42,.5,5,mid_event_loss_fraction=1)
+
+
+def test_matrix_fault_summary_matches_runs():
+    from scenarios.two_event import scenario_matrix
+    import numpy as np
+    matrix=scenario_matrix()
+    runs=[r for r in matrix['runs'] if r['scenario']=='mid_event_gateway_loss']
+    assert len(runs)==5
+    for summary in (s for s in matrix['summaries'] if s['scenario']=='mid_event_gateway_loss'):
+        policies=[next(p for p in run['policies'] if p['policy']==summary['policy']) for run in runs]
+        assert summary['mean_first_gap_kwh']==pytest.approx(np.mean([p['events'][0]['unmet_reduction_kwh'] for p in policies]))
+        assert summary['mean_mid_event_releases']==pytest.approx(np.mean([p['mid_event_releases'] for p in policies]))

@@ -4,9 +4,9 @@ from twin import P, homes
 from rebound import charge_interval, phase_charge_interval
 from policy import gini
 
-VERSION='two-event-v4'
+VERSION='two-event-v5'
 
-def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, reach=1.0, phase_target=None, unknown_phase_fraction=0, unknown_battery_fraction=0):
+def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, reach=1.0, phase_target=None, unknown_phase_fraction=0, unknown_battery_fraction=0, mid_event_loss_fraction=0):
     p=P(seed=seed,enrol=enrollment); rng=np.random.default_rng(seed); sample=homes(rng,p)
     soc0=np.clip(rng.normal(.8,.08,p.n_homes),.35,1).tolist()
     loads=(sample['base']*sample['phi']).tolist(); caps=(sample['cap']*capacity_factor).tolist()
@@ -15,6 +15,7 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
     phase_labels=rng.choice(['A','B','C'],size=p.n_homes,p=[.2,.4,.4]).tolist()
     known=(rng.random(p.n_homes)>=unknown_phase_fraction).tolist()
     battery_known=(rng.random(p.n_homes)>=unknown_battery_fraction).tolist()
+    fails_mid_event=(rng.random(p.n_homes)<mid_event_loss_fraction).tolist()
     shares=[{label:1.0} if known[i] else {} for i,label in enumerate(phase_labels)]
     shortage=([10.0,10.0+solar_drop_kw] if phase_target else [30.0,30.0+solar_drop_kw])
     baseline=[150.,155.,160.,165.]; limit=170.
@@ -22,9 +23,9 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
     phase_limits={'A':60.,'B':60.,'C':60.}
     rows=[]
     for policy in ('baseline','naive','brownin'):
-        soc=soc0.copy(); turns=[0]*p.n_homes; debt=[0.]*p.n_homes; results=[]; grid=0.; peak=None; deadline_missed=0
+        soc=soc0.copy(); turns=[0]*p.n_homes; debt=[0.]*p.n_homes; results=[]; grid=0.; peak=None; deadline_missed=0; released=0
         for event_no,target in enumerate(shortage):
-            candidates=[i for i in range(p.n_homes) if enrolled[i] and not medical[i] and reachable[i] and (not phase_target or shares[i].get(phase_target,0)>0)]
+            candidates=[i for i in range(p.n_homes) if enrolled[i] and not medical[i] and reachable[i] and (event_no == 0 or not fails_mid_event[i]) and (not phase_target or shares[i].get(phase_target,0)>0)]
             if policy=='brownin':
                 candidates=[i for i in candidates if battery_known[i] and soc[i]-.07-loads[i]/(.85*caps[i])>.3 and turns[i]<p.turn_cap]
                 candidates.sort(key=lambda i:(turns[i],i))
@@ -37,9 +38,11 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
                 if offered>=target: break
                 selected.append(i);offered+=loads[i]*(shares[i].get(phase_target,0) if phase_target else 1.)
             unmet=0.; served=0.; violations=set(); interval_power=[]
-            for _ in range(4):
+            for interval in range(4):
                 power=0.
-                for i in selected:
+                active=[i for i in selected if not (event_no==0 and interval>=2 and fails_mid_event[i])]
+                if event_no==0 and interval==2: released=len(selected)-len(active)
+                for i in active:
                     available=max(0.,soc[i]*caps[i])
                     battery=min(loads[i]*.25/.85,available)
                     soc[i]-=battery/caps[i];debt[i]+=battery;power+=battery*.85/.25*(shares[i].get(phase_target,0) if phase_target else 1.)
@@ -65,12 +68,13 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
                     for i in range(p.n_homes): soc[i]=min(1.,soc[i]+(before[i]-debt[i])/caps[i])
         pool=[turns[i] for i in range(p.n_homes) if enrolled[i] and not medical[i]]
         rows.append({'policy':policy,'events':results,'recharge_grid_kwh':grid,'recharge_peak_kw':peak,
-                     'one_hour_deadline_misses':deadline_missed,'turn_gini':gini(pool) if pool else 0.0,
+                     'one_hour_deadline_misses':deadline_missed,'mid_event_releases':released,'turn_gini':gini(pool) if pool else 0.0,
                      'max_turns':max(turns,default=0),'debt_after_second_kwh':sum(debt)})
     return {'label':'[SIM]','model_version':VERSION,'seed':seed,'enrollment':enrollment,
             'solar_drop_kw':solar_drop_kw,'capacity_factor':capacity_factor,'reach':reach,'phase_target':phase_target,
             'unknown_phase_homes':sum(not value for value in known) if phase_target else None,
             'unknown_battery_homes':sum(not value for value in battery_known),
+            'mid_event_loss_fraction':mid_event_loss_fraction,
             'phase_baseline_kw':phase_baseline if phase_target else None,'phase_limits_kw':phase_limits if phase_target else None,
             'recovery_baseline_kw':baseline if not phase_target else None,'feeder_limit_kw':limit if not phase_target else None,'policies':rows}
 
@@ -81,7 +85,8 @@ def scenario_matrix():
                'higher_supply_gap':{'solar_drop_kw':15},
                'unbalanced_phase':{'phase_target':'A'},
                'unknown_phase':{'phase_target':'A','unknown_phase_fraction':.3},
-               'unknown_battery':{'unknown_battery_fraction':.3}}
+               'unknown_battery':{'unknown_battery_fraction':.3},
+               'mid_event_gateway_loss':{'mid_event_loss_fraction':.3}}
     seeds=(42,1042,2042,3042,4042)
     runs=[]; summaries=[]
     for name,params in scenarios.items():
@@ -94,6 +99,8 @@ def scenario_matrix():
                 'median_second_min_kw':float(np.median(relief)),
                 'p10_second_min_kw':float(np.percentile(relief,10,method='linear')),
                 'worst_second_min_kw':min(relief),
+                'mean_first_gap_kwh':float(np.mean([r['events'][0]['unmet_reduction_kwh'] for r in rows])),
+                'mean_mid_event_releases':float(np.mean([r['mid_event_releases'] for r in rows])),
                 'mean_second_gap_kwh':float(np.mean([r['events'][1]['unmet_reduction_kwh'] for r in rows])),
                 'mean_reserve_violations':float(np.mean([r['events'][1]['reserve_violations'] for r in rows])),
                 'mean_debt_kwh':float(np.mean([r['debt_after_second_kwh'] for r in rows])),
@@ -106,6 +113,7 @@ def scenario_matrix():
             'definitions':{'lower_tail':'10th percentile with linear interpolation across five seeded runs of minimum 15-minute relief in the second event; not a field firm-capacity guarantee.',
               'unmet':'Reduction gap integrated over one hour, not household unserved energy.',
               'deadline':'All first-event participants are assumed to request full restoration within one hour; missed if debt remains after recharge.',
+              'gateway_loss':'A seeded subset of gateways fails after 30 minutes of the first event; selected homes release immediately in the model, receive no replacements and remain unreachable for the second event. Recharge is an idealized separate process, not controlled through the failed gateway.',
               'unknown_battery':'Reserve-aware selection excludes unknown battery data; naive selection ignores this information flag. Synthetic battery physics remain known to the simulator.',
               'limits':'Synthetic two-event model; phase scenarios assume one phase per home and matching charger phase; no actual solar generation, household outage backup, field measurements or live hardware.'}}
 

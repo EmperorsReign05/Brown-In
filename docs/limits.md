@@ -82,3 +82,5 @@
 - Two-event matrix verification recomputes the fixed synthetic matrix using matching source and checks all published results. It does not authenticate the file or validate assumptions. Business-case cost sensitivity scales installation, operation, incremental energy and wear costs together at base participation; it is illustrative and does not establish actual tariffs, capacity or economic value.
 
 - The landing-page energy and information flows describe a proposed utility-approved arrangement. The prototype models homes supplying their own backed appliances, not exporting battery power to the feeder. The affordability example is illustrative; proposed study, lab and pilot gates have not been completed or approved.
+
+- The two-event gateway-loss case chooses failed devices from the common seed. After 30 minutes, affected selected homes immediately release and remain unavailable for the second event; the model does not recruit replacements. Battery recovery is an idealized separate process and does not depend on the failed gateway. These are simulation assumptions, not validated device fail-safe or recharge behaviour.
