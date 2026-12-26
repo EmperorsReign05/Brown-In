@@ -225,3 +225,5 @@ nav button,.sidebar-walkthrough{display:flex;align-items:center;gap:11px;white-s
 @media (max-width: 600px) { .capacity-assumptions { grid-template-columns: 1fr; } }
 
 .rooftop-lab { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+
+@media(max-width:700px){[data-tour="pilot-path"] .table-wrap{overflow:visible}[data-tour="pilot-path"] table,[data-tour="pilot-path"] tbody,[data-tour="pilot-path"] tr,[data-tour="pilot-path"] th,[data-tour="pilot-path"] td{display:block;width:100%}[data-tour="pilot-path"] thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}[data-tour="pilot-path"] tr{border:1px solid #d8e7da;border-radius:10px;overflow:hidden;margin-bottom:14px}[data-tour="pilot-path"] th,[data-tour="pilot-path"] td{padding:12px 14px;text-align:left}[data-tour="pilot-path"] td:before{content:attr(data-label);display:block;font-weight:700;margin-bottom:5px;color:#175e46}[data-tour="pilot-path"] td:last-child{border-bottom:0}}
