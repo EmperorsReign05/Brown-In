@@ -38,12 +38,34 @@ const commissioning = [['consent', 'Consent recorded'], ['isolation', 'Circuit i
 const number = (n: number | undefined, digits = 1) => n == null ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: digits });
 const validCharge = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
 const chargeLabel = (value: unknown, hindi = false) => validCharge(value) ? `${number(value * 100)}%` : hindi ? 'अज्ञात' : 'Unknown';
+let sessionPromise: Promise<string | null> | null = null;
+function demoSession(): Promise<string | null> {
+  if (!sessionPromise) sessionPromise = (async () => {
+    const health=await fetch(`${API}/healthz`, {signal:AbortSignal.timeout(20000)});
+    if (!health.ok || !(await health.json()).isolated_demo) return null;
+    let saved: string | null = null;
+    try { saved=sessionStorage.getItem('brownin-demo-session'); } catch { /* Use in-memory session. */ }
+    if (saved) return saved;
+    const response=await fetch(`${API}/demo/session`, {method:'POST',signal:AbortSignal.timeout(30000)});
+    if (!response.ok) return null; // Shared public fallback remains read-only.
+    const created=await response.json();
+    try { sessionStorage.setItem('brownin-demo-session',created.session); } catch { /* In-memory session remains usable. */ }
+    return created.session as string;
+  })().catch(error => { sessionPromise=null; throw error; });
+  return sessionPromise;
+}
+function restartDemo() {
+  try { sessionStorage.removeItem('brownin-demo-session'); } catch { /* Storage optional. */ }
+  sessionPromise=null;
+  window.location.reload();
+}
 async function api(path: string, body?: Data, token?: string) {
   let response: Response;
-  try { response = await fetch(`${API}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { 'Idempotency-Key': token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000) }); }
+  try { const session=await demoSession(); response = await fetch(`${API}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', ...(session ? { 'X-BrownIn-Session': session } : {}), ...(token ? { 'Idempotency-Key': token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000) }); }
   catch { throw new Error('API offline or timed out. Start the FastAPI controller, then retry.'); }
   const result = await response.json();
   if (!response.ok) {
+    if (response.status === 410) throw new Error('This demo session expired. Choose Start a fresh demo to begin again.');
     const detail = result.detail;
     const error = new Error(typeof detail === 'string' ? detail : detail?.code || `Request rejected (${response.status})`);
     Object.assign(error, { status: response.status, code: detail?.code }); throw error;
@@ -141,7 +163,7 @@ function Console({ startGuide, initialView, onHome }: { startGuide: boolean; ini
       const eventId = feeder?.event_id;
       const [state, proposal, safety] = eventId ? await Promise.all([api(`/events/${eventId}/state`), api(`/events/${eventId}/proposal`), api(`/events/${eventId}/safety-case`)]) : [null, null, null];
       if (version !== request.current || !mounted.current) return;
-      setData({ feeders: feeders.feeders, feeder, homes: homes.homes, receipts: receipts.receipts, credits, faults: faults.tickets, evidence, publicReadOnly:health.public_read_only, eventId, state, proposal, safety }); setConnected(true); setError('');
+      setData({ feeders: feeders.feeders, feeder, homes: homes.homes, receipts: receipts.receipts, credits, faults: faults.tickets, evidence, publicReadOnly:health.public_read_only, isolatedDemo:health.isolated_demo && !health.public_read_only, eventId, state, proposal, safety }); setConnected(true); setError('');
     } catch (e) { if (version === request.current && mounted.current) { setConnected(false); setError((e as Error).message); } }
     finally { if (version === request.current && mounted.current) setLoading(false); }
   }
@@ -216,7 +238,8 @@ function Console({ startGuide, initialView, onHome }: { startGuide: boolean; ini
     </aside>
     <main className="workspace" id="main"><header className="page-header"><div><h1>{view}</h1><p>Feeder {selected} · Synthetic data, emulated relays</p></div><div className="header-controls"><span className="simulation-badge">SIMULATION</span>{f?.simulated_time && <span className="sim-clock">Simulated time<br /><b>{new Date(f.simulated_time).toLocaleString('en-IN', {timeZone:'Asia/Kolkata', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hour12:false})} IST</b></span>}<label>Feeder<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}>{data?.feeders?.length ? data.feeders.map((x: Data) => <option key={x.id}>{x.id}</option>) : <option>{selected}</option>}</select></label><span className={`live${connected === false ? ' offline' : ''}`}>{loading || connected === null ? 'Connecting…' : connected ? 'API connected' : 'Connection issue'}</span></div></header>
       {data?.publicReadOnly && <div className="message" role="status"><b>Public read-only sample.</b> Event controls and saved changes are disabled for all visitors. Run BrownIn locally for the interactive walkthrough. Charts and read-only comparisons use simulated data.</div>}
-      {error && <div className="message error" role="alert">{error} <button disabled={busy} onClick={() => void load()}>Retry connection</button></div>}
+      {data?.isolatedDemo && <div className="message" role="status">[SIM] Your temporary demo is separate from other visitors. It expires after one hour of inactivity. <button onClick={restartDemo}>Start a fresh demo</button></div>}
+      {error && <div className="message error" role="alert">{error} {error.includes('session expired') && <button onClick={restartDemo}>Start a fresh demo</button>} <button disabled={busy} onClick={() => void load()}>Retry connection</button></div>}
       {notice?.view === view && <div className="message confirmation" role="status">
         <span aria-hidden="true">✓</span>{notice.text}
         <button aria-label="Dismiss confirmation" onClick={() => setNotice(null)}>×</button>

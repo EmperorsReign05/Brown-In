@@ -5,13 +5,15 @@ import math
 import os
 import sqlite3
 from contextlib import contextmanager
+from contextvars import ContextVar
 
 DB = os.getenv('BROWNIN_DB', os.path.join(os.path.dirname(__file__), '..', 'brownin-live.db'))
+SESSION_DB = ContextVar('brownin_session_db', default=None)
 RECEIPT_FIELDS = ('id', 'dispatch_id', 'home_id', 'kwh_shifted', 'minutes', 'soc_before', 'soc_after', 'turns_after', 'credit', 'prev_hash', 'receipt_hash')
 
 @contextmanager
 def connect(path=None):
-    con = sqlite3.connect(path or DB, timeout=30)
+    con = sqlite3.connect(path or SESSION_DB.get() or DB, timeout=30)
     con.row_factory = sqlite3.Row
     try:
         with con:

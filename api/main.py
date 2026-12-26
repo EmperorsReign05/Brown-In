@@ -24,7 +24,7 @@ app=FastAPI(title='BrownIn [SIM] API')
 init_db()
 
 def public_read_only():
-    return os.getenv('BROWNIN_PUBLIC_READ_ONLY','0') == '1'
+    return os.getenv('BROWNIN_PUBLIC_READ_ONLY','0') == '1' or os.getenv('BROWNIN_ISOLATED_DEMO','0') == '1'
 
 
 @app.middleware('http')
@@ -32,6 +32,20 @@ async def public_demo_guard(request, call_next):
     # This public mode is a read-only fallback, not authentication or isolation.
     safe_post_paths={'/battery/compare','/battery/rooftop-comparison','/sim/run','/auth/demo'}
     path=request.url.path
+    session_token=request.headers.get('X-BrownIn-Session')
+    isolated=os.getenv('BROWNIN_ISOLATED_DEMO','0') == '1'
+    if isolated and session_token:
+        from api import demo_sessions
+        db=demo_sessions.acquire(session_token)
+        if not db:
+            return JSONResponse(status_code=410,content={'detail':'Demo session expired. Restart the demo.'})
+        marker=ledger.SESSION_DB.set(db)
+        try: return await call_next(request)
+        finally:
+            ledger.SESSION_DB.reset(marker)
+            demo_sessions.release(session_token)
+    if isolated and path=='/demo/session' and request.method=='POST':
+        return await call_next(request)
     event_read_only=path.startswith('/events/') and path.rsplit('/',1)[-1] in (
         'replay','verify-replay','renewable-comparison','utility-response','business-case','second-shortage')
     if public_read_only() and request.method not in ('GET','HEAD','OPTIONS'):
@@ -40,7 +54,17 @@ async def public_demo_guard(request, call_next):
     return await call_next(request)
 
 
-app.add_middleware(CORSMiddleware,allow_origins=os.getenv('ALLOWED_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(','),allow_methods=['GET','POST'],allow_headers=['Content-Type','Authorization','Idempotency-Key'])
+app.add_middleware(CORSMiddleware,allow_origins=os.getenv('ALLOWED_ORIGINS','http://localhost:5173,http://127.0.0.1:5173').split(','),allow_methods=['GET','POST'],allow_headers=['Content-Type','Authorization','Idempotency-Key','X-BrownIn-Session'])
+
+@app.post('/demo/session')
+def create_demo_session():
+    if os.getenv('BROWNIN_ISOLATED_DEMO','0') != '1':
+        raise HTTPException(404,'Isolated demo unavailable')
+    from api.demo_sessions import create
+    token=create()
+    if not token: raise HTTPException(503,'Demo capacity reached. Try again later.')
+    return {'session':token,'expires_after_idle_seconds':3600,'label':'[SIM]'}
+
 
 @contextmanager
 def transaction():
@@ -127,7 +151,7 @@ def home_key(hid):
     except ValueError: raise HTTPException(404,'Unknown home')
 
 @app.get('/healthz')
-def healthz(): return {'ok':True, 'public_read_only':public_read_only()}
+def healthz(): return {'ok':True, 'public_read_only':public_read_only() and ledger.SESSION_DB.get() is None, 'isolated_demo':os.getenv('BROWNIN_ISOLATED_DEMO','0') == '1'}
 @app.post('/auth/demo')
 def demo_login():
     if os.getenv('DEMO_MODE','1')!='1': raise HTTPException(404,'Demo login disabled')
@@ -236,7 +260,7 @@ def create_event(payload:EventCreate):
 
 @app.get('/events/{eid}/proposal')
 def proposal(eid:str):
-    if public_read_only():
+    if public_read_only() and ledger.SESSION_DB.get() is None:
         with ledger.connect() as con:
             e=c.row_event(con,eid)
             if e['proposal_json']:
