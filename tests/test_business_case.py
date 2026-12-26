@@ -11,7 +11,9 @@ def test_energy_losses_transfers_and_negative_economics():
     assert base['combined_net']==pytest.approx(base['utility_net']+base['aggregator_net']+base['household_net'])
     assert base['combined_net']<0
     assert base['cost_per_firm_kw_year']>0
-    assert [row['events'] for row in result['cases']]==[10,20,30]
+    assert [row['events'] for row in result['cases']]==[20,20,20]
+    assert [row['delivered_per_event_kwh'] for row in result['cases']]==[15,30,45]
+    assert [row['assumed_firm_kw'] for row in result['cases']]==[15,30,45]
 
 
 def test_break_even_and_zero_firm_capacity():
@@ -45,9 +47,45 @@ def test_cost_sensitivity_changes_costs_without_double_counting_transfers():
     assert low['combined_net'] > base['combined_net'] > high['combined_net']
     assert base['combined_net']==pytest.approx(result['cases'][1]['combined_net'])
     assert base['cost_per_firm_kw_year']==pytest.approx(result['cases'][1]['cost_per_firm_kw_year'])
-    assert calculate(*args[:7], 900, *args[8:], cost_low_factor=.25, cost_high_factor=2)['cost_sensitivity']==result['cost_sensitivity']
+    changed=calculate(*args[:7], 900, *args[8:], cost_low_factor=.25, cost_high_factor=2)['cost_sensitivity']
+    for previous,current in zip(result['cost_sensitivity'],changed):
+        assert current['combined_net']==pytest.approx(previous['combined_net'])
+        assert current['break_even_events']==pytest.approx(previous['break_even_events'])
+        assert current['utility_net']<previous['utility_net'] and current['aggregator_net']>previous['aggregator_net']
 
 
 def test_business_case_rejects_invalid_cost_ranges(client,proposed):
     assert client.post(f'/events/{proposed}/business-case',json={'cost_low_factor':1.1}).status_code==422
     assert client.post(f'/events/{proposed}/business-case',json={'cost_high_factor':.9}).status_code==422
+
+
+@pytest.mark.parametrize('dimension,changed,unchanged',[
+    ('install','aggregator_net',('utility_net','household_net')),
+    ('om','aggregator_net',('utility_net','household_net')),
+    ('energy','household_net',('utility_net','aggregator_net')),
+    ('wear','household_net',('utility_net','aggregator_net')),
+])
+def test_individual_cost_sensitivity_isolates_stakeholder(dimension,changed,unchanged):
+    result=calculate(30,30/.85,30/(.85*.9),8,8,1,10,100,20,50000,5,5000,30,cost_dimension=dimension)
+    low,base,high=result['cost_sensitivity']
+    assert low[changed]>base[changed]>high[changed]
+    for key in unchanged: assert low[key]==pytest.approx(base[key])==pytest.approx(high[key])
+    assert base['combined_net']==pytest.approx(result['cases'][1]['combined_net'])
+    for row in (low,base,high):
+        assert row['combined_net']==pytest.approx(row['utility_net']+row['aggregator_net']+row['household_net'])
+
+
+def test_program_size_scales_energy_not_frequency_and_zero_break_even():
+    result=calculate(30,30/.85,30/(.85*.9),8,8,1,10,100,20,50000,5,5000,30)
+    low,base,high=result['cases']
+    assert low['credits']==pytest.approx(base['credits']*.5)
+    assert high['loss_cost']==pytest.approx(base['loss_cost']*1.5)
+    assert low['fixed_cost']==base['fixed_cost']==high['fixed_cost']
+    assert low['service_fees']==base['service_fees']==high['service_fees']
+    zero=calculate(0,0,0,0,0,0,0,0,0,0,5,0,0)
+    assert zero['break_even_events']==0
+    assert all(row['cost_per_firm_kw_year'] is None for row in zero['cases'])
+
+
+def test_invalid_cost_dimension_is_rejected(client,proposed):
+    assert client.post(f'/events/{proposed}/business-case',json={'cost_dimension':'other'}).status_code==422

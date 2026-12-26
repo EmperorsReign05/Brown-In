@@ -397,6 +397,7 @@ class BusinessAssumptions(BaseModel):
     firm_kw: float = Field(default=30,ge=0,le=10000,allow_inf_nan=False)
     cost_low_factor: float = Field(default=.5,ge=0,le=1,allow_inf_nan=False)
     cost_high_factor: float = Field(default=1.5,ge=1,le=10,allow_inf_nan=False)
+    cost_dimension: Literal['all','install','om','energy','wear'] = 'all'
 
 
 @app.post('/events/{eid}/business-case')
