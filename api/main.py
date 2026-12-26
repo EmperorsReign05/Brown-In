@@ -55,7 +55,7 @@ async def public_demo_guard(request, call_next):
         response.headers.add_vary_header('X-BrownIn-Session')
         return response
     event_read_only=path.startswith('/events/') and path.rsplit('/',1)[-1] in (
-        'replay','verify-replay','renewable-comparison','utility-response','business-case','second-shortage')
+        'replay','verify-replay','renewable-comparison','solar-schedule','utility-response','business-case','second-shortage')
     if public_read_only() and request.method not in ('GET','HEAD','OPTIONS'):
         if request.method != 'POST' or (path not in safe_post_paths and not event_read_only):
             return JSONResponse(status_code=403,content={'detail':'Public demo is read-only. Run the local simulation to change events.'})
@@ -340,6 +340,46 @@ def renewable_comparison(eid: str, payload: RenewableComparison):
         if not projection.get('policies') or len(projection.get('curve', [])) != 16:
             raise HTTPException(409,'This event has no four-hour charging projection')
         return compare_surplus(projection, **payload.model_dump())
+
+class SolarSchedule(RenewableComparison):
+    window_start: Literal[0,4,8] = 4
+    rooftop_surplus_kw: float = Field(default=.5, ge=0, le=100, allow_inf_nan=False)
+
+
+@app.post('/events/{eid}/solar-schedule')
+def solar_schedule(eid: str, payload: SolarSchedule):
+    from api.network import valid_mapping
+    from api.renewable import schedule_solar_charging
+    with ledger.connect() as con:
+        event = c.row_event(con, eid)
+        projection = json.loads(event['rebound_json'] or '{}')
+        if event['status'] not in ('closed', 'aborted') or len(projection.get('curve', [])) != 16:
+            raise HTTPException(409, 'Finish an event with an available recharge projection')
+        deadlines = json.loads(event['deadline_snapshot_json'] or '{}')
+        mappings = json.loads(event.get('network_snapshot_json') or '{}').get('mappings', {})
+        participants = con.execute("""SELECT d.home_id, d.kwh, h.cap_kwh, h.backed_kw
+            FROM dispatch d JOIN home h ON d.home_id=h.id
+            WHERE d.event_id=? AND d.kwh>0 ORDER BY d.home_id""", (event['id'],)).fetchall()
+        homes = []
+        for i, row in enumerate(participants):
+            spec = c.event_battery_spec(event, {**dict(row), 'id': row['home_id']})
+            shares = mappings.get(str(row['home_id']), {})
+            if (not spec or any(not isinstance(value, (int, float)) or not np.isfinite(value) or value <= 0
+                                for value in (row['backed_kw'], spec['max_charge_kw']))
+                    or (projection.get('kind') == 'phase' and (not shares or not valid_mapping(shares)))):
+                raise HTTPException(409, 'Equipment or phase mapping unavailable')
+            homes.append({'debt': row['kwh'] / spec['discharge_efficiency'],
+                          'cap': min(row['backed_kw'], spec['max_charge_kw']),
+                          'efficiency': spec['charge_efficiency'], 'shares': shares,
+                          'deadline': deadlines.get(str(row['home_id'])), 'rooftop': i % 2 == 0})
+    rooftop = [payload.rooftop_surplus_kw if payload.window_start <= i < payload.window_start + 8 else 0 for i in range(16)]
+    scenarios = []
+    for weather, scale in (('Sunny', 1), ('Cloudy', payload.cloudy_fraction),
+                           ('Lower solar forecast', 1 - payload.forecast_uncertainty)):
+        scenarios.append({'weather': weather, **schedule_solar_charging(
+            homes, projection, [kw * scale for kw in payload.surplus_kw], [kw * scale for kw in rooftop])})
+    return {'label': '[SIM]', 'scenarios': scenarios}
+
 
 class RooftopComparison(BaseModel):
     debt_kwh: float = Field(gt=0, le=100, allow_inf_nan=False)

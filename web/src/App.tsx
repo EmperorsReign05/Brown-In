@@ -701,6 +701,7 @@ function EquipmentScenario({ home, readOnly }: { home?: Data; readOnly: boolean 
 
 function SolarScenarioLab({ eventId, phaseAware }: { eventId: string; phaseAware: boolean }) {
   const [peak, setPeak] = useState('10');
+  const [rooftop, setRooftop] = useState('0.5');
   const [start, setStart] = useState('4');
   const [cloudy, setCloudy] = useState('0.25');
   const [uncertainty, setUncertainty] = useState('0.25');
@@ -712,18 +713,19 @@ function SolarScenarioLab({ eventId, phaseAware }: { eventId: string; phaseAware
     const first=Number(start), amount=Number(peak);
     const signal=Array.from({length:16}, (_, i) => i >= first && i < first + 8 ? amount : 0);
     try {
-      setResult(await api(`/events/${eventId}/renewable-comparison`,
-        {surplus_kw:signal, cloudy_fraction:Number(cloudy), forecast_uncertainty:Number(uncertainty)}));
+      setResult(await api(`/events/${eventId}/solar-schedule`,
+        {surplus_kw:signal, rooftop_surplus_kw:Number(rooftop), window_start:first, cloudy_fraction:Number(cloudy), forecast_uncertainty:Number(uncertainty)}));
     } catch (e) { setError((e as Error).message); }
     finally { setPending(false); }
   }
   function clear(change: () => void) { change(); setResult(null); setError(''); }
-  const invalid=peak.trim()==='' || !Number.isFinite(Number(peak)) || Number(peak)<0 || Number(peak)>10000;
+  const invalid=peak.trim()==='' || !Number.isFinite(Number(peak)) || Number(peak)<0 || Number(peak)>10000 || rooftop.trim()==='' || !Number.isFinite(Number(rooftop)) || Number(rooftop)<0 || Number(rooftop)>100;
   return <details className="solar-lab" data-tour="solar-lab">
-    <summary>Explore a solar-surplus scenario [SIM]</summary>
-    <p>Set an illustrative grid surplus for a two-hour window after reconnection. The comparison uses the same original four-hour charging projections; it does not reschedule or apply charging.</p>
+    <summary>Compare solar-aware recharge [SIM]</summary>
+    <p>Simulate four hours of recharge from the completed event. Alternating participants are assigned rooftop solar for this comparison. Charging uses local surplus first and uses grid headroom for solar and deadline-driven charging.</p>
     <div className="solar-controls">
       <label>Assumed surplus (kW)<input type="number" min="0" max="10000" step="1" value={peak} disabled={pending} onChange={e => clear(() => setPeak(e.target.value))} /></label>
+      <label>Sunny rooftop surplus per solar home (kW)<input type="number" min="0" max="100" step="0.1" value={rooftop} disabled={pending} onChange={e => clear(() => setRooftop(e.target.value))} /></label>
       <label>Window starts after reconnection<select value={start} disabled={pending} onChange={e => clear(() => setStart(e.target.value))}>
         <option value="0">Immediately</option><option value="4">After 1 hour</option><option value="8">After 2 hours</option>
       </select></label>
@@ -735,16 +737,21 @@ function SolarScenarioLab({ eventId, phaseAware }: { eventId: string; phaseAware
       </select></label>
     </div>
     <button disabled={pending || invalid} onClick={compare}>Compare solar scenarios</button>
-    {invalid && <p role="status">Enter a surplus between 0 and 10,000 kW.</p>}
+    {invalid && <p role="status">Enter grid surplus between 0 and 10,000 kW and rooftop surplus between 0 and 100 kW.</p>}
     {error && <p role="alert">{error}</p>}
-    {result && <div className="table-wrap"><table><thead><tr><th>Charging policy</th><th>Sunny overlap</th><th>Cloudy overlap</th><th>Lower forecast overlap</th><th>Grid energy</th><th>Above limit</th><th>Battery still owed</th></tr></thead>
-      <tbody>{result.policies.map((row: Data) => <tr key={row.policy}>
-        <th>{row.policy === 'feeder_aware' ? (phaseAware ? 'Phase-aware' : 'Feeder-aware') : row.policy === 'immediate' ? 'Immediate' : 'Staggered'}</th>
-        <td>{number(row.sunny_overlap_kwh,2)} kWh</td><td>{number(row.cloudy_overlap_kwh,2)} kWh</td><td>{number(row.forecast_low_overlap_kwh,2)} kWh</td>
-        <td>{number(row.grid_kwh,2)} kWh</td><td>{row.overload_minutes} min</td><td>{number(row.remaining_kwh,2)} kWh</td>
-      </tr>)}</tbody></table></div>}
+    {result && result.scenarios.map((row: Data) => <section key={row.weather}>
+      <h3>{row.weather}</h3>
+      <p>{phaseAware ? 'Phase peaks' : 'Feeder peak'}: {Object.entries(row.network_peaks_kw).map(([key,value]) => `${key} ${number(value as number,2)} kW`).join(' · ')}. Above limit: {row.overload_minutes} min (includes existing demand).</p>
+      <div className="table-wrap"><table><thead><tr><th>Household group</th><th>Rooftop to charger</th><th>Grid import</th><th>Of which assumed grid solar</th><th>Battery still owed</th><th>Saved deadlines missed</th></tr></thead>
+        <tbody>{row.groups.map((group: Data) => <tr key={String(group.rooftop)}>
+          <th>{group.rooftop ? 'With rooftop' : 'Without rooftop'} ({group.homes})</th>
+          <td>{number(group.rooftop_kwh,2)} kWh</td><td>{number(group.grid_kwh,2)} kWh</td>
+          <td>{number(group.grid_solar_kwh,2)} kWh</td><td>{number(group.remaining_kwh,2)} kWh</td>
+          <td>{group.saved_deadlines ? `${group.deadlines_missed} / ${group.saved_deadlines}` : 'None saved'}</td>
+        </tr>)}</tbody></table></div>
+    </section>)}
     <RooftopLab />
-    <p>Overlap is the smaller of charging power and assumed surplus in each interval. It is an upper bound on timing overlap, not measured solar use, avoided curtailment, emissions or a guarantee. The surplus is not reserved for these homes. Values and charger phase connections are synthetic.</p>
+    <p>Each case recalculates charging with its supplied signal. A lower forecast is a sensitivity case. Grid solar is an assumed shared budget, and rooftop surplus is measured after other home loads in the model. Homes without saved deadlines use the end of the four-hour window as a planning target. Future headroom may run out and cause missed deadlines. This projection leaves saved battery levels intact.</p>
   </details>;
 }
 
