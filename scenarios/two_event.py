@@ -108,3 +108,33 @@ def scenario_matrix():
               'deadline':'All first-event participants are assumed to request full restoration within one hour; missed if debt remains after recharge.',
               'unknown_battery':'Reserve-aware selection excludes unknown battery data; naive selection ignores this information flag. Synthetic battery physics remain known to the simulator.',
               'limits':'Synthetic two-event model; phase scenarios assume one phase per home and matching charger phase; no actual solar generation, household outage backup, field measurements or live hardware.'}}
+
+
+def verify_export(bundle):
+    """Recompute the fixed, versioned matrix; downloaded data is not authenticated."""
+    from verification import source_fingerprint
+    if not isinstance(bundle, dict) or bundle.get('model_version') != VERSION:
+        raise ValueError('Unsupported matrix version')
+    if bundle.get('source_fingerprint') != source_fingerprint():
+        return {'matched': False, 'source_matches': False, 'reason': 'Source fingerprint differs.'}
+    actual = scenario_matrix()
+    matched = all(bundle.get(key) == value for key, value in actual.items())
+    return {'matched': matched, 'source_matches': True,
+            'reason': 'Matrix reproduced.' if matched else 'Recomputed matrix differs.'}
+
+
+def main():
+    import argparse, json
+    from pathlib import Path
+    parser = argparse.ArgumentParser(description='Recompute the fixed synthetic two-event matrix.')
+    parser.add_argument('file', type=Path)
+    args = parser.parse_args()
+    try:
+        result = verify_export(json.loads(args.file.read_text(encoding='utf-8')))
+    except (ValueError, TypeError, OSError, KeyError) as exc:
+        print(json.dumps({'matched': False, 'reason': str(exc)})); return 1
+    print(json.dumps(result, indent=2)); return 0 if result['matched'] else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -395,6 +395,8 @@ class BusinessAssumptions(BaseModel):
     lifetime: float = Field(default=5,gt=0,le=100,allow_inf_nan=False)
     om: float = Field(default=5000,ge=0,le=1000000000,allow_inf_nan=False)
     firm_kw: float = Field(default=30,ge=0,le=10000,allow_inf_nan=False)
+    cost_low_factor: float = Field(default=.5,ge=0,le=1,allow_inf_nan=False)
+    cost_high_factor: float = Field(default=1.5,ge=1,le=10,allow_inf_nan=False)
 
 
 @app.post('/events/{eid}/business-case')

@@ -36,3 +36,18 @@ def test_business_case_uses_completed_event_without_mutating_it(client,proposed,
     assert result.json()['delivered_kwh']>=closed['delivery']['shifted_kwh']
     assert client.get(path+'/state').json()==before
     assert client.post(path+'/business-case',json={'lifetime':0}).status_code==422
+
+
+def test_cost_sensitivity_changes_costs_without_double_counting_transfers():
+    args=(30,30/.85,30/(.85*.9),8,8,1,10,100,20,50000,5,5000,30)
+    result=calculate(*args, cost_low_factor=.25, cost_high_factor=2)
+    low,base,high=result['cost_sensitivity']
+    assert low['combined_net'] > base['combined_net'] > high['combined_net']
+    assert base['combined_net']==pytest.approx(result['cases'][1]['combined_net'])
+    assert base['cost_per_firm_kw_year']==pytest.approx(result['cases'][1]['cost_per_firm_kw_year'])
+    assert calculate(*args[:7], 900, *args[8:], cost_low_factor=.25, cost_high_factor=2)['cost_sensitivity']==result['cost_sensitivity']
+
+
+def test_business_case_rejects_invalid_cost_ranges(client,proposed):
+    assert client.post(f'/events/{proposed}/business-case',json={'cost_low_factor':1.1}).status_code==422
+    assert client.post(f'/events/{proposed}/business-case',json={'cost_high_factor':.9}).status_code==422

@@ -69,3 +69,15 @@ def test_unknown_battery_excludes_guarded_policy_and_reports_deadlines():
     assert guarded['one_hour_deadline_misses']==0
     assert 0 <= naive['turn_gini'] <= 1
     assert 0 <= naive['events'][1]['shortfall_minutes'] <= 60
+
+
+def test_matrix_export_recomputes_and_detects_changes(client, monkeypatch):
+    from scenarios.two_event import verify_export
+    monkeypatch.setenv('BROWNIN_PUBLIC_READ_ONLY','1')
+    bundle=client.get('/evidence/two-event-matrix').json()
+    assert verify_export(bundle)['matched']
+    bundle['summaries'][0]['mean_second_gap_kwh'] += 1
+    assert not verify_export(bundle)['matched']
+    bundle['source_fingerprint']='wrong'
+    assert not verify_export(bundle)['source_matches']
+    with pytest.raises(ValueError): verify_export({'model_version':'other'})

@@ -1,6 +1,6 @@
 """Illustrative annualized stakeholder economics for a recorded simulated event."""
 
-def calculate(delivered, battery, grid, credit_rate, energy_rate, wear_rate, benefit_rate, fee, annual_events, install, lifetime, om, firm_kw):
+def calculate(delivered, battery, grid, credit_rate, energy_rate, wear_rate, benefit_rate, fee, annual_events, install, lifetime, om, firm_kw, cost_low_factor=.5, cost_high_factor=1.5):
     losses=max(0.0,grid-delivered)
     fixed=install/lifetime+om
     cases=[]
@@ -21,6 +21,14 @@ def calculate(delivered, battery, grid, credit_rate, energy_rate, wear_rate, ben
           'utility_net':utility_net,'aggregator_net':aggregator_net,'household_net':household_net,
           'combined_net':combined,'assumed_firm_kw':unit,'cost_per_firm_kw_year':(fixed+loss_cost+wear_cost)/unit if unit>0 else None})
     margin=delivered*benefit_rate-losses*energy_rate-battery*wear_rate
-    return {'label':'[SIM]','delivered_kwh':delivered,'battery_kwh':battery,'grid_kwh':grid,
+    sensitivities=[]
+    for name, factor in (('low costs',cost_low_factor),('base costs',1.0),('high costs',cost_high_factor)):
+        sensitivity_fixed=fixed*factor
+        sensitivity_margin=delivered*benefit_rate-(losses*energy_rate+battery*wear_rate)*factor
+        sensitivities.append({'name':name,'cost_factor':factor,
+            'combined_net':annual_events*sensitivity_margin-sensitivity_fixed,
+            'break_even_events':sensitivity_fixed/sensitivity_margin if sensitivity_margin>0 else None,
+            'cost_per_firm_kw_year':(sensitivity_fixed+annual_events*(losses*energy_rate+battery*wear_rate)*factor)/firm_kw if firm_kw>0 else None})
+    return {'cost_sensitivity':sensitivities,'label':'[SIM]','delivered_kwh':delivered,'battery_kwh':battery,'grid_kwh':grid,
             'incremental_loss_kwh':losses,'break_even_events':fixed/margin if margin>0 else None,
             'cases':cases}
