@@ -32,12 +32,16 @@ export function ReviewerTour({apiBase, finish, fullTour}: Props) {
 
   async function request(path: string, body?: object) {
     const response = await fetch(apiBase + path, {
+      cache: 'no-store',
       method: body ? 'POST' : 'GET',
       headers: {'Content-Type':'application/json', ...(session.current ? {'X-BrownIn-Session':session.current} : {})},
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(30000),
     });
     if (response.status === 410) throw new Error('This temporary review expired or the server restarted. Start a fresh review.');
+    if (response.status === 404 && path === '/demo/session') {
+      throw new Error('Isolated demos are unavailable on this server. Open the full walkthrough to explore the console.');
+    }
     if (response.status === 503 && path === '/demo/session') {
       throw new Error('All temporary demos are in use. Wait a moment and try again.');
     }
@@ -54,8 +58,6 @@ export function ReviewerTour({apiBase, finish, fullTour}: Props) {
     setError('');
     try {
       if (!session.current) {
-        const health = await request('/healthz');
-        if (!health.isolated_demo) throw new Error('This walkthrough requires isolated demo mode. Use the full walkthrough to explore the console.');
         session.current = (await request('/demo/session', {})).session;
         if (!session.current) throw new Error('A temporary session could not be created.');
       }
@@ -114,7 +116,7 @@ export function ReviewerTour({apiBase, finish, fullTour}: Props) {
   return <main className="review-page">
     <header><button onClick={finish}>← Project overview</button><button onClick={fullTour}>Full walkthrough</button></header>
     <section>
-      <small>F-12 · PHASE A · SIMULATION · {complete ? "COMPLETE" : `STEP ${index+1} OF ${steps.length}`}</small>
+      <small>Quick walkthrough · F-12 Phase A · Simulation · {complete ? "COMPLETE" : `STEP ${index+1} OF ${steps.length}`}</small>
       <progress value={index} max={steps.length} aria-label="Review progress" />
       <h1 ref={heading} tabIndex={-1}>{complete ? 'What the trial showed' : steps[index][0]}</h1>
       {index > 0 && <div className="review-result" role="status">{outcomes[index-1]}</div>}

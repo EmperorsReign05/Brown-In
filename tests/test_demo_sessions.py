@@ -43,3 +43,17 @@ def test_capacity_and_expiry_fall_back_safely(client,monkeypatch):
     with demo_sessions._lock:
         demo_sessions._sessions[token]['touched']-=demo_sessions.TTL_SECONDS+1
     assert client.get('/feeders',headers={'X-BrownIn-Session':token}).status_code==410
+
+
+def test_demo_health_and_session_responses_are_not_cached(client, monkeypatch):
+    monkeypatch.setenv('BROWNIN_ISOLATED_DEMO', '1')
+    creation = client.post('/demo/session')
+    token = creation.json()['session']
+    for response in (
+        creation,
+        client.get('/healthz'),
+        client.get('/healthz', headers={'X-BrownIn-Session': token}),
+        client.get('/healthz', headers={'X-BrownIn-Session': 'expired-example'}),
+    ):
+        assert response.headers['cache-control'] == 'no-store'
+        assert 'X-BrownIn-Session' in response.headers['vary']

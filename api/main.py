@@ -38,14 +38,22 @@ async def public_demo_guard(request, call_next):
         from api import demo_sessions
         db=demo_sessions.acquire(session_token)
         if not db:
-            return JSONResponse(status_code=410,content={'detail':'Demo session expired. Restart the demo.'})
+            return JSONResponse(status_code=410,content={'detail':'Demo session expired. Restart the demo.'},
+                                headers={'Cache-Control':'no-store','Vary':'X-BrownIn-Session'})
         marker=ledger.SESSION_DB.set(db)
-        try: return await call_next(request)
+        try:
+            response = await call_next(request)
+            response.headers['Cache-Control'] = 'no-store'
+            response.headers.add_vary_header('X-BrownIn-Session')
+            return response
         finally:
             ledger.SESSION_DB.reset(marker)
             demo_sessions.release(session_token)
-    if isolated and path=='/demo/session' and request.method=='POST':
-        return await call_next(request)
+    if isolated and path in ('/demo/session', '/healthz'):
+        response = await call_next(request)
+        response.headers['Cache-Control'] = 'no-store'
+        response.headers.add_vary_header('X-BrownIn-Session')
+        return response
     event_read_only=path.startswith('/events/') and path.rsplit('/',1)[-1] in (
         'replay','verify-replay','renewable-comparison','utility-response','business-case','second-shortage')
     if public_read_only() and request.method not in ('GET','HEAD','OPTIONS'):
