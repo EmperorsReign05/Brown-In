@@ -3,3 +3,14 @@
 .landing-evidence{margin:95px 6% 0;display:grid;grid-template-columns:1fr 1.1fr;gap:9%;align-items:center}.evidence-intro p,.evidence-result p{color:#587366;font-size:14px;line-height:1.7}.evidence-intro button{margin-top:12px}.evidence-result{background:white;border:1px solid #d8e7da;border-radius:15px;padding:25px;box-shadow:0 12px 35px #123e350a}.evidence-result-head,.evidence-columns,.evidence-row{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:12px;align-items:center}.evidence-result-head{display:flex;justify-content:space-between;font-size:10px;letter-spacing:.1em;font-weight:700;color:#43805f;padding-bottom:20px}.evidence-columns{font-size:11px;color:#758d7f;border-bottom:1px solid #dce9dd;padding-bottom:10px}.evidence-row{font-size:13px;padding:15px 0;border-bottom:1px solid #e6eee6}.evidence-row span{font-variant-numeric:tabular-nums}.evidence-result p{font-size:12px;margin:14px 0 0}@media(max-width:700px){.landing-evidence{margin:65px 6% 0;grid-template-columns:1fr;gap:25px}.evidence-result{padding:18px}.evidence-row{font-size:12px}}
 
 .landing-architecture,.landing-feasibility{margin:95px 6% 0;display:grid;grid-template-columns:1fr 1.1fr;gap:9%;align-items:start}.architecture-intro p,.landing-feasibility>div>p,.flow-list p,.affordability-card p{color:#587366;font-size:14px;line-height:1.75}.flow-list{display:grid;gap:14px}.flow-list article,.affordability-card{background:#fff;border:1px solid #d8e7da;border-radius:15px;padding:26px}.flow-label,.affordability-head{font-size:10px;letter-spacing:.1em;font-weight:700;color:#43805f}.flow-list h3{font-size:18px;margin:12px 0 6px}.flow-list p{margin:0}.landing-feasibility button{margin-top:12px}.affordability-head{display:flex;justify-content:space-between;gap:12px;padding-bottom:16px}.affordability-row{display:flex;justify-content:space-between;gap:20px;align-items:center;border-top:1px solid #e2ede4;padding:16px 0;font-size:13px}.affordability-row strong{font-size:16px;white-space:nowrap;font-variant-numeric:tabular-nums}.affordability-card p{font-size:12px;margin:10px 0 0}@media(max-width:700px){.landing-architecture,.landing-feasibility{margin:65px 6% 0;grid-template-columns:1fr;gap:24px}.flow-list article,.affordability-card{padding:20px}.affordability-row{align-items:start}}
+
+.landing-hero { padding-bottom: 45px; }
+.landing-evidence { margin-top: 0; margin-bottom: 64px; }
+.peak-pair { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.peak-pair div { display:grid; gap:6px; font-size:13px; }
+.peak-pair strong { font-size:clamp(22px,2.4vw,34px); color:#126248; }
+.peak-pair div:first-child strong { color:#a33e2e; }
+.headline-table { width:100%; margin-top:18px; font-size:13px; }
+.headline-table th,.headline-table td { padding:10px 5px; text-align:right; }
+.headline-table th:first-child { text-align:left; }
+@media(max-width:700px){.headline-table {font-size:11px;} .headline-table th,.headline-table td {padding:8px 3px;} }

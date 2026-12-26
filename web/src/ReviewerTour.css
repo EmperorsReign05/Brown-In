@@ -1,0 +1,14 @@
+.review-page { max-width: 800px; margin: auto; padding: clamp(16px,4vw,48px); }
+.review-page header { display:flex; justify-content:space-between; gap:8px; margin-bottom:24px; }
+.review-page section { padding:clamp(20px,5vw,46px); background:white; border:1px solid #d3e1d9; border-radius:18px; }
+.review-page small { font-weight:700; letter-spacing:.08em; color:#326451; }
+.review-page progress { width:100%; height:10px; margin:16px 0; }
+.review-page h1 { font-size:clamp(27px,4vw,40px); line-height:1.16; outline:none; }
+.review-page p,.review-page li,.review-result { font-size:16px; line-height:1.6; }
+.review-result { background:#eaf4ec; padding:18px; border-radius:12px; margin:20px 0; }
+.review-page details { margin-top:20px; }
+.review-page summary { cursor:pointer; font-weight:700; }
+.review-page li { margin:10px 0; }
+.review-page .review-note { font-size:13px; color:#526d60; }
+.review-page [role=alert] { color:#a33227; }
+.review-page button { min-height:44px; }
