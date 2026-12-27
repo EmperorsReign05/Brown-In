@@ -6,7 +6,7 @@ import { ReviewerTour } from './ReviewerTour';
 import { Landing } from './Landing';
 import { BrownInBrand } from './ProductHeader';
 import './Product.css';
-import { stops, Walkthrough } from './Walkthrough';
+import { stops, tourActions, Walkthrough } from './Walkthrough';
 
 const API = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000';
 type Data = Record<string, any>;
@@ -282,6 +282,47 @@ function Console({ startGuide, initialView, onHome, onReview }: { startGuide: bo
   const validEventCap = eventCap.trim() === '' || (Number.isFinite(Number(eventCap)) && Number(eventCap) > 0 && Number(eventCap) <= 10000);
   const create = () => act(async () => { const e = await api('/events', { feeder_id: selected, solar_scenario: scenario || null, target_phase: targetPhase || null, equipment_guard: equipmentGuard, profile_model: profileModel, ...(eventCap.trim() ? {max_active_kw:Number(eventCap)} : {}), ...(waveCap.trim() ? {max_wave_kw:Number(waveCap)} : {}), ...(profileModel ? {age_capacity_factor: Number(ageFactor), temperature_capacity_factor: Number(temperatureFactor)} : {}), ...(targetPhase ? {forecast_deficit_kw: Number(phaseShortage), target_transformer_id:transformer} : {}) }); await api(`/events/${e.event_id}/proposal`); }, 'Proposal ready. Check whether approval is available. [SIM]').then(ok => { if (ok) advance('[data-tour="create"]'); });
   const active = state && ['running', 'approved'].includes(state.status);
+  const tourTarget = tour === null ? '' : stops[tour][1];
+  const finished = ['closed', 'aborted'].includes(state?.status);
+  function walkthroughHint() {
+    if (error) return error;
+    const eventControls = ['create', 'approve', 'step', 'gateway-loss', 'close', 'apply-charge'];
+    const target = tourTarget.match(/^\[data-tour="([^"]+)"\]$/)?.[1];
+    if (data?.publicReadOnly && target && eventControls.includes(target)) {
+      return 'This sample is read-only. Continue the guide or start an interactive demo from the overview.';
+    }
+    switch (target) {
+      case 'create':
+        return active ? 'An event is already active. Continue to see its controls.' : undefined;
+      case 'approve':
+        if (proposal?.recommended_action === 'refuse_unsafe') return 'The plan was refused because it could not safely cover the request. Try the Quick walkthrough to see a smaller request succeed.';
+        return state?.status !== 'proposed' ? 'A pending proposal is needed to approve. You can continue exploring.' : undefined;
+      case 'gateway-loss':
+        return !active || !state?.active_homes ? 'The gateway test needs an active event with homes on battery. Continue if you skipped dispatch.' : undefined;
+      case 'step':
+      case 'close':
+        return !active ? 'Approve an event first, or continue exploring.' : undefined;
+      case 'alternatives':
+      case 'utility-response':
+        if (!state?.delivery?.interval_kw?.length) return 'Run a 15-minute interval to populate the comparison. You can continue exploring.';
+        return target === 'alternatives' && state.target_phase ? 'This appliance-delay comparison is available for feeder-wide events.' : undefined;
+      case 'apply-charge':
+      case 'outage-result':
+      case 'solar-lab':
+      case 'second-shortage':
+        if (!state?.rebound?.policies) return 'Close a supported event to see these recovery tools. You can continue exploring.';
+        if (target === 'outage-result' && !state.applied_recovery) return 'Apply recharge to populate the household comparison.';
+        return target === 'apply-charge' && state.applied_recovery?.slots === 16 ? 'Recovery is complete. Continue to the household comparison.' : undefined;
+      case 'recovery':
+      case 'replay':
+      case 'business-case':
+        return !finished ? 'Finish an event to see its results, or continue exploring.' : undefined;
+      case 'faults':
+        return !data?.faults.length ? 'No repair ticket was recorded. The queue stays empty if you skipped the gateway test.' : undefined;
+      default:
+        return undefined;
+    }
+  }
   const points = state?.series?.length ? state.series : f?.forecast || [];
   const visibleHomes = data?.homes.filter((h: Data) => (!filter || h.exclusion_reason === filter) && h.id.toLowerCase().includes(search.toLowerCase())) || [];
   const peakRelief = Math.max(0, ...(state?.series || []).map((point: Data) => state?.target_phase ? point.phase_estimate?.estimated_kw?.[state.target_phase] || 0 : point.confirmed_relief_kw || 0));
@@ -380,7 +421,7 @@ function Console({ startGuide, initialView, onHome, onReview }: { startGuide: bo
             </section>
             <PhaseScenario feederId={selected} transformerId={transformer} eventState={state} />
           </details>
-          <details className="panel block"><summary>Failure Theatre [SIM]</summary><p>Inject a fault and inspect confirmed relief, repair tickets, and the safety case. After changing a charge, consent or medical record, step or close the event to see the simulated release.</p><div className="inline-actions"><button disabled={busy || data.publicReadOnly || !active} onClick={() => fault('gateway_loss', 15)}>Inject Gateway Loss (15 devices)</button><button disabled={busy || data.publicReadOnly || !eventId || !['proposed', 'approved', 'running'].includes(state?.status)} onClick={() => fault('stale_telemetry', 20)}>Inject Stale Telemetry (20 homes)</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes} onClick={() => fault('missing_soc', 1)}>Remove one charge reading</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes || !!state?.profile_model} onClick={() => fault('invalid_capacity', 1)}>Invalidate one battery capacity</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes} onClick={() => fault('consent_loss', 1)}>Withdraw one consent</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes} onClick={() => fault('medical_change', 1)}>Mark one medical protected</button><button disabled={busy || data.publicReadOnly || !eventId || !['proposed', 'approved', 'running'].includes(state?.status)} onClick={() => fault('medical_override', 1)}>Test Medical Override (Expect 403 Block)</button></div></details>
+          <details className="panel block"><summary>Failure Theatre [SIM]</summary><p>Inject a fault and inspect confirmed relief, repair tickets, and the safety case. After changing a charge, consent or medical record, step or close the event to see the simulated release.</p><div className="inline-actions"><button data-tour="gateway-loss" disabled={busy || data.publicReadOnly || !active || !state?.active_homes} onClick={() => fault('gateway_loss', 15).then(ok => { if (ok) advance('[data-tour="gateway-loss"]'); })}>Inject Gateway Loss (15 devices)</button><button disabled={busy || data.publicReadOnly || !eventId || !['proposed', 'approved', 'running'].includes(state?.status)} onClick={() => fault('stale_telemetry', 20)}>Inject Stale Telemetry (20 homes)</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes} onClick={() => fault('missing_soc', 1)}>Remove one charge reading</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes || !!state?.profile_model} onClick={() => fault('invalid_capacity', 1)}>Invalidate one battery capacity</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes} onClick={() => fault('consent_loss', 1)}>Withdraw one consent</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes} onClick={() => fault('medical_change', 1)}>Mark one medical protected</button><button disabled={busy || data.publicReadOnly || !eventId || !['proposed', 'approved', 'running'].includes(state?.status)} onClick={() => fault('medical_override', 1)}>Test Medical Override (Expect 403 Block)</button></div></details>
           {proposal && <section className="panel block"><h2>Envelope exclusions</h2><dl className="exclusions">{Object.entries(proposal.exclusions).map(([code, count]) => <div key={code}><dt>{code.replaceAll('_', ' ')}</dt><dd>{number(count as number, 0)}</dd></div>)}</dl></section>}
         </>}
         {view === 'Households' && <><div className="toolbar"><label>Find household<input value={search} placeholder="Pseudonymous home ID" onChange={e => setSearch(e.target.value)} /></label><label>Filter<select value={filter} onChange={e => setFilter(e.target.value)}>{filters.map(([name, value]) => <option value={value} key={name}>{name}</option>)}</select></label><span>{number(visibleHomes.length, 0)} homes</span></div><div className="household-layout"><section className="panel home-list"><table><thead><tr><th>Home</th><th>Battery</th><th>Turns</th><th>Envelope reason</th></tr></thead><tbody>{visibleHomes.map((h: Data) => <tr key={h.id} className={h.id === homeId ? 'chosen' : ''}><td><button aria-pressed={h.id === homeId} onClick={() => { setHomeId(h.id); advance('.home-list tbody button'); }}>{h.id}</button></td><td>{chargeLabel(h.soc_est)}</td><td>{h.turns}</td><td>{h.exclusion_reason.replaceAll('_', ' ')}</td></tr>)}</tbody></table>{!visibleHomes.length && <p className="empty">No homes match these filters.</p>}</section>
@@ -414,15 +455,8 @@ function Console({ startGuide, initialView, onHome, onReview }: { startGuide: bo
         </>}
       </>}
       {data && tour !== null && <Walkthrough index={tour} busy={busy}
-        action={[2, 3, 4, 6, 8, 10, 11, 13, 16, 17, 19].includes(tour)}
-        hint={error || (data.publicReadOnly && [2,3,4,6,8].includes(tour) ? 'This public sample is read-only. Continue to explore, or run BrownIn locally to try this action.' : tour === 2 && active ? 'An event is already active.' :
-          tour === 3 && proposal?.recommended_action === 'refuse_unsafe' ? 'The plan was refused. Continue to explore the other views.' :
-          tour === 3 && state?.status !== 'proposed' ? 'Create a proposal first.' :
-          [4, 6].includes(tour) && !active ? 'Approve an event first.' :
-          tour === 19 && !['closed','aborted'].includes(state?.status) ? 'Finish an event to enable replay verification, or continue.' :
-          [8,9].includes(tour) && !state?.rebound?.policies ? 'Close an event first.' :
-          tour === 8 && state?.applied_recovery?.slots === 16 ? 'Recovery is complete. Continue to the comparison.' :
-          tour === 7 && !['closed', 'aborted'].includes(state?.status) ? 'Close the event to see recharge options.' : undefined)}
+        action={tourActions.has(tourTarget)}
+        hint={walkthroughHint()}
         move={offset => go(tour + offset)} exit={() => setTour(null)} />}
       <footer>BrownIn [SIM] · Local synthetic evidence. Physical and field validation remain untested.</footer>
     </main>
@@ -901,7 +935,7 @@ function SecondShortage({eventId}:{eventId:string}) {
  const [slots,setSlots]=useState('4');const [extra,setExtra]=useState('0');const [data,setData]=useState<Data|null>(null);const [error,setError]=useState('');const [busy,setBusy]=useState(false);
  const valid=extra.trim()!=='' && Number.isFinite(Number(extra)) && Number(extra)>=0 && Number(extra)<=10000;
  async function run(){setBusy(true);setError('');setData(null);try{setData(await api(`/events/${eventId}/second-shortage`,{slots:Number(slots),additional_shortage_kw:Number(extra)}));}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
- return <section className="panel block"><h2>What if another shortage arrives? [SIM]</h2><p>Compare two recharge schedules from the same saved end-of-event battery levels. The second shortage lasts 15 minutes and starts before any further charging.</p>
+ return <section className="panel block" data-tour="second-shortage"><h2>What if another shortage arrives? [SIM]</h2><p>Compare two recharge schedules from the same saved end-of-event battery levels. The second shortage lasts 15 minutes and starts before any further charging.</p>
  <div className="solar-controls"><label>Time to recharge<select value={slots} onChange={e=>{setSlots(e.target.value);setData(null);}}><option value="0">No time</option><option value="2">30 minutes</option><option value="4">1 hour</option><option value="8">2 hours</option><option value="16">4 hours</option></select></label><label>Extra assumed shortage from cloud or forecast error (kW)<input type="number" min="0" max="10000" value={extra} onChange={e=>{setExtra(e.target.value);setData(null);}} /></label></div><div className="inline-actions"><button disabled={busy || !valid} onClick={run}>Compare second shortage</button><button disabled={!data} onClick={() => { if (data) download(data, `${eventId}-second-shortage.json`); }}>Download comparison</button></div>{error && <p role="alert">{error}</p>}
  {data && <><p>Second request: {number(data.target_kw)} kW for 15 minutes.</p><div className="table-wrap"><table><thead><tr><th>Recharge policy</th><th>Grid energy</th><th>Recharge peak</th><th>Above limit</th><th>Battery debt</th><th>Deadlines met / missed / pending / unknown</th><th>Eligible power</th><th>Second shortfall</th><th>Unmet reduction</th></tr></thead><tbody>{data.policies.map((row:Data)=><tr key={row.policy}><th>{row.policy==='immediate'?'Immediate':data.target_phase?'Phase-aware':'Feeder-aware'}</th><td>{number(row.grid_kwh,2)} kWh</td><td>{row.phase_peaks_kw ? ['A','B','C'].map(p => `${p}: ${number(row.phase_peaks_kw[p])}`).join(' / ') + ' kW' : row.recharge_peak_kw == null ? 'Not started' : `${number(row.recharge_peak_kw)} kW`}</td><td>{row.above_limit_minutes} min</td><td>{number(row.debt_kwh,2)} kWh</td><td>{row.deadlines.met} / {row.deadlines.missed} / {row.deadlines.pending} / {row.deadlines.unknown}</td><td>{number(row.eligible_kw)} kW</td><td>{number(row.second_shortfall_kw)} kW</td><td>{number(row.second_gap_kwh,2)} kWh</td></tr>)}</tbody></table></div></>}
  <p>This read-only what-if uses recorded first-event participants, assumes the same household loads and available devices, and carries charge through modelled recharge. It does not send commands or change saved charge. Extra shortage is an assumed supply gap, not measured solar generation. The unmet reduction is a power-gap estimate, not household energy not served. Phase events use frozen synthetic load shares for both backed load and charging; phase peaks show A / B / C. Deadlines count whether each participating battery had recovered its first-event debt by its saved deadline, if that deadline has occurred. Nonparticipants and subsequent recharge are excluded. The download contains anonymous simulated participant inputs and can be recomputed locally using the matching source. A match does not verify the assumptions.</p></section>;
