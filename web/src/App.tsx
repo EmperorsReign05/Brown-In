@@ -228,9 +228,18 @@ function Console({ startGuide, initialView, onHome, onReview }: { startGuide: bo
   }, [menuOpen, tour]);
   useEffect(() => {
     setData(null); setLoading(true); setHomeId(''); setNotice(null); setVerification(null);
-    void load(selected);
-    const timer = window.setInterval(() => { if (!lock.current) void load(selected); }, 5000);
-    return () => { window.clearInterval(timer); request.current++; };
+    let cancelled = false;
+    let timer: number;
+    async function refresh() {
+      if (!lock.current) await load(selected);
+      if (!cancelled) timer = window.setTimeout(refresh, 5000);
+    }
+    void refresh();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      request.current++;
+    };
   }, [selected]);
   async function act(work: () => Promise<any>, success: string) {
     if (lock.current) return;
