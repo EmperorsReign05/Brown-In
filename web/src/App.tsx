@@ -1,3 +1,4 @@
+import { wakeApi } from './wakeApi';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import './App.css';
@@ -47,28 +48,30 @@ const chargeLabel = (value: unknown, hindi = false) => validCharge(value) ? `${n
 const expiredSessionMessage = 'This demo session expired. Start a fresh demo to continue.';
 let sessionPromise: Promise<string | null> | null = null;
 let sessionExpired = false;
+let restoredDemo = false;
 function demoSession(): Promise<string | null> {
   if (!sessionPromise) sessionPromise = (async () => {
-    const health=await fetch(`${API}/healthz`, {cache:'no-store',signal:AbortSignal.timeout(20000)});
-    if (!health.ok || !(await health.json()).isolated_demo) return null;
+    const health = await wakeApi(API);
+    if (!health.isolated_demo) return null;
     let saved: string | null = null;
     try { saved=sessionStorage.getItem('brownin-demo-session'); } catch { /* Use in-memory session. */ }
     if (saved) {
       const check = await fetch(`${API}/healthz`, {
         headers: {'X-BrownIn-Session': saved},
         cache: 'no-store',
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(60000),
       });
       if (check.status === 410) {
-        sessionExpired = true;
         try { sessionStorage.removeItem('brownin-demo-session'); } catch { /* Storage optional. */ }
-        throw new Error(expiredSessionMessage);
+        restoredDemo = true;
+      } else {
+        if (!check.ok) throw new Error('Could not verify the demo session.');
+        return saved;
       }
-      if (!check.ok) throw new Error('Could not verify the demo session.');
-      return saved;
     }
-    const response=await fetch(`${API}/demo/session`, {method:'POST',signal:AbortSignal.timeout(30000)});
-    if (!response.ok) return null; // Shared public fallback remains read-only.
+    const response=await fetch(`${API}/demo/session`, {method:'POST',signal:AbortSignal.timeout(60000)});
+    if (response.status === 503) return null; // Shared public fallback remains read-only.
+    if (!response.ok) throw new Error('Unable to start the private demo. Try again shortly.');
     const created=await response.json();
     try { sessionStorage.setItem('brownin-demo-session',created.session); } catch { /* In-memory session remains usable. */ }
     return created.session as string;
@@ -88,8 +91,8 @@ async function api(path: string, body?: Data, token?: string) {
   if (sessionExpired) throw new Error(expiredSessionMessage);
   let response: Response;
   const currentSession = demoSession();
-  try { const session=await currentSession; response = await fetch(`${API}${path}`, { cache:'no-store', method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', ...(session ? { 'X-BrownIn-Session': session } : {}), ...(token ? { 'Idempotency-Key': token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000) }); }
-  catch { if (sessionExpired) throw new Error(expiredSessionMessage); throw new Error('API offline or timed out. Start the FastAPI controller, then retry.'); }
+  try { const session=await currentSession; response = await fetch(`${API}${path}`, { cache:'no-store', method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', ...(session ? { 'X-BrownIn-Session': session } : {}), ...(token ? { 'Idempotency-Key': token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60000) }); }
+  catch { if (sessionExpired) throw new Error(expiredSessionMessage); throw new Error('The simulation server is taking longer than expected. Try again shortly.'); }
   if (response.status === 410) {
     if (sessionPromise === currentSession) {
       sessionExpired = true;
@@ -114,17 +117,63 @@ function currentEntry(): Entry {
   return entries.find(value => value === entry) ?? 'landing';
 }
 
+async function readConsole(feederId: string) {
+  const [feeders, homes, receipts, credits, faults, evidence, health] = await Promise.all([
+    api('/feeders'), api(`/homes?feeder_id=${feederId}`), api('/receipts'), api('/credits'), api('/faults'), api('/evidence'), api('/healthz'),
+      ]);
+  const feeder = feeders.feeders.find((f: Data) => f.id === feederId);
+  const eventId = feeder?.event_id;
+  const [state, proposal, safety] = eventId ? await Promise.all([api(`/events/${eventId}/state`), api(`/events/${eventId}/proposal`), api(`/events/${eventId}/safety-case`)]) : [null, null, null];
+  return { feeders: feeders.feeders, feeder, homes: homes.homes, receipts: receipts.receipts,
+    credits, faults: faults.tickets, evidence, health, publicReadOnly: health.public_read_only,
+    isolatedDemo: health.isolated_demo && !health.public_read_only, eventId, state, proposal, safety };
+}
+
+type Snapshot = Awaited<ReturnType<typeof readConsole>>;
+
 export default function App() {
   const [entry, setEntry] = useState(currentEntry);
   useEffect(() => {
-    const restore = () => setEntry(currentEntry());
+    const restore = () => { setInitialSnapshot(undefined); pending.current = undefined; setOpening(''); setEntry(currentEntry()); };
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, []);
   useEffect(() => { window.scrollTo(0, 0); }, [entry]);
 
+  const pending = useRef<symbol>();
+  const [initialSnapshot, setInitialSnapshot] = useState<Snapshot>();
+  const [opening, setOpening] = useState('');
+  async function openWorkspace(next: 'console' | 'tour' | 'audit') {
+    if (pending.current) return;
+    const attempt = Symbol();
+    pending.current = attempt;
+    setOpening('Preparing your simulation… The first visit can take a minute.');
+    try {
+      const snapshot = await readConsole('F-12').catch(error => {
+        if (!sessionExpired || pending.current !== attempt) throw error;
+        clearDemoSession();
+        restoredDemo = true;
+        return readConsole('F-12');
+      });
+      if (pending.current === attempt) {
+        setInitialSnapshot(snapshot);
+        navigate(next);
+      }
+    } catch {
+      if (pending.current === attempt) {
+        if (sessionExpired) clearDemoSession();
+        setOpening('The simulation is still starting. Select the button again to retry.');
+      }
+    } finally {
+      if (pending.current === attempt) pending.current = undefined;
+    }
+  }
+
   function navigate(next: Entry) {
+    pending.current = undefined;
+    setOpening('');
     if (next === entry) return;
+    if (next === 'landing' || next === 'review' || next === 'failure') setInitialSnapshot(undefined);
     const url = new URL(window.location.href);
     url.hash = '';
     if (next === 'landing') url.searchParams.delete('view');
@@ -134,19 +183,24 @@ export default function App() {
   }
 
   const home = () => navigate('landing');
-  const openConsole = () => navigate('console');
-  const startTour = () => navigate('tour');
+  const openConsole = () => openWorkspace('console');
+  const startTour = () => openWorkspace('tour');
   const startReview = () => navigate('review');
   const startFailure = () => navigate('failure');
+  const status = opening && <div className="startup-notice" role="status">{opening}</div>;
   if (entry === 'failure') return <FailureWalkthrough apiBase={API} finish={home} />;
-  if (entry === 'review') return <ReviewerTour apiBase={API} finish={home} fullTour={startTour} openConsole={openConsole} />;
-  if (entry === 'landing') return <Landing startFailure={startFailure} startReview={startReview} openConsole={openConsole} startTour={startTour} openEvidence={() => navigate('audit')} />;
-  return <Console key={entry} startGuide={entry === 'tour'} initialView={entry === 'audit' ? 'Audit & Limits' : 'Operations'} onHome={home} onReview={startReview} onFailure={startFailure} />;
+  if (entry === 'review') return <>{status}<ReviewerTour apiBase={API} finish={home} fullTour={startTour} openConsole={openConsole} /></>;
+  if (entry === 'landing') return <>{status}<Landing startFailure={startFailure} startReview={startReview} openConsole={openConsole} startTour={startTour} openEvidence={() => openWorkspace('audit')} /></>;
+  return <Console initialSnapshot={initialSnapshot} key={entry} startGuide={entry === 'tour'} initialView={entry === 'audit' ? 'Audit & Limits' : 'Operations'} onHome={home} onReview={startReview} onFailure={startFailure} />;
 }
 
-function Console({ startGuide, initialView, onHome, onReview, onFailure }: { startGuide: boolean; initialView: View; onHome: () => void; onReview: () => void; onFailure: () => void }) {
+function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, onFailure }: { initialSnapshot?: Snapshot; startGuide: boolean; initialView: View; onHome: () => void; onReview: () => void; onFailure: () => void }) {
   const [view, setView] = useState<View>(initialView);
+  const currentView = useRef(view);
+  currentView.current = view;
   const [tour, setTour] = useState<number | null>(null);
+  const currentTour = useRef(tour);
+  currentTour.current = tour;
   const [menuOpen, setMenuOpen] = useState(false);
   const [sectionsOpen, setSectionsOpen] = useState(true);
   const [walkthroughsOpen, setWalkthroughsOpen] = useState(false);
@@ -184,10 +238,10 @@ function Console({ startGuide, initialView, onHome, onReview, onFailure }: { sta
       .catch(() => { if (current) setTransformers([]); });
     return () => { current=false; };
   }, [selected]);
-  const [data, setData] = useState<Data | null>(null);
+  const [data, setData] = useState<Data | null>(initialSnapshot ?? null);
   const guidedStarted = useRef(false);
   useEffect(() => { if (startGuide && data && !guidedStarted.current) { guidedStarted.current = true; go(0); } }, [data, startGuide]);
-  const [connected, setConnected] = useState<boolean | null>(null);
+  const [connected, setConnected] = useState<boolean | null>(initialSnapshot ? true : null);
   const [notice, setNotice] = useState<{ view: View; text: string } | null>(null);
   useEffect(() => {
     if (!notice) return;
@@ -199,7 +253,7 @@ function Console({ startGuide, initialView, onHome, onReview, onFailure }: { sta
     return () => window.clearTimeout(timer);
   }, [notice, view]);
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!initialSnapshot);
   const [filter, setFilter] = useState('');
   const [search, setSearch] = useState('');
   const [homeId, setHomeId] = useState('');
@@ -207,22 +261,40 @@ function Console({ startGuide, initialView, onHome, onReview, onFailure }: { sta
   const [hindi, setHindi] = useState(false);
   const [verification, setVerification] = useState<Data | null>(null);
   const request = useRef(0);
+  const preparedFeeder = useRef(initialSnapshot?.feeder.id);
   const mounted = useRef(true);
   const lock = useRef(false);
   const currentFeeder = useRef(selected);
   currentFeeder.current = selected;
-  async function load(feederId = selected) {
+  async function load(feederId = selected, recovering = false) {
     const version = ++request.current;
     try {
-      const [feeders, homes, receipts, credits, faults, evidence, health] = await Promise.all([
-        api('/feeders'), api(`/homes?feeder_id=${feederId}`), api('/receipts'), api('/credits'), api('/faults'), api('/evidence'), api('/healthz'),
-      ]);
-      const feeder = feeders.feeders.find((f: Data) => f.id === feederId);
-      const eventId = feeder?.event_id;
-      const [state, proposal, safety] = eventId ? await Promise.all([api(`/events/${eventId}/state`), api(`/events/${eventId}/proposal`), api(`/events/${eventId}/safety-case`)]) : [null, null, null];
+      const {health, ...records} = await readConsole(feederId);
       if (version !== request.current || !mounted.current) return;
-      setData({ feeders: feeders.feeders, feeder, homes: homes.homes, receipts: receipts.receipts, credits, faults: faults.tickets, evidence, publicReadOnly:health.public_read_only, isolatedDemo:health.isolated_demo && !health.public_read_only, eventId, state, proposal, safety }); setConnected(true); setError('');
-    } catch (e) { if (version === request.current && mounted.current) { setConnected(false); if ((e as Error).message === expiredSessionMessage) setData(null); setError((e as Error).message); } }
+      setData(records); setConnected(true); setError('');
+      if (restoredDemo && health.isolated_demo && !health.public_read_only) {
+        restoredDemo = false;
+        setNotice({ view: currentView.current, text: 'Your previous demo is no longer available. A fresh private simulation is ready.' });
+      }
+    } catch (e) {
+      if (version !== request.current || !mounted.current) return;
+      if ((e as Error).message === expiredSessionMessage && !recovering) {
+        clearDemoSession();
+        restoredDemo = true;
+        setData(null);
+        setProof(null);
+        setVerification(null);
+        setHomeId('');
+        setCommissionDrafts({});
+        pendingKeys.current.clear();
+        if (currentTour.current !== null) go(0);
+        setLoading(true);
+        await load(feederId, true);
+        return;
+      }
+      setConnected(false);
+      setError((e as Error).message);
+    }
     finally { if (version === request.current && mounted.current) setLoading(false); }
   }
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; request.current++; }; }, []);
@@ -235,15 +307,23 @@ function Console({ startGuide, initialView, onHome, onReview, onFailure }: { sta
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [menuOpen, tour]);
   useEffect(() => {
-    setData(null); setLoading(true); setHomeId(''); setNotice(null); setVerification(null);
+    const prepared = preparedFeeder.current === selected;
+    if (!prepared) preparedFeeder.current = undefined;
+    if (!prepared) { setData(null); setLoading(true); setHomeId(''); setNotice(null); setVerification(null); }
     let cancelled = false;
     let timer: number;
     async function refresh() {
-      if (!lock.current) await load(selected);
+      if (!lock.current && document.visibilityState === 'visible') await load(selected);
       if (!cancelled) timer = window.setTimeout(refresh, 5000);
     }
-    void refresh();
+    const resume = () => {
+      if (document.visibilityState === 'visible' && !lock.current) void load(selected);
+    };
+    document.addEventListener('visibilitychange', resume);
+    if (prepared) timer = window.setTimeout(refresh, 5000);
+    else void refresh();
     return () => {
+      document.removeEventListener('visibilitychange', resume);
       cancelled = true;
       window.clearTimeout(timer);
       request.current++;
@@ -253,8 +333,21 @@ function Console({ startGuide, initialView, onHome, onReview, onFailure }: { sta
     if (lock.current) return;
     lock.current = true; setBusy(true); setError(''); setNotice(null);
     const feederId = selected;
-    try { await work(); if (currentFeeder.current === feederId) { setNotice({ view, text: success }); await load(feederId); return true; } }
-    catch (e) { if (currentFeeder.current === feederId) { setError((e as Error).message); await load(feederId); setError((e as Error).message); } }
+    try {
+      await work();
+      if (currentFeeder.current === feederId) {
+        const before = sessionPromise;
+        setNotice({ view, text: success });
+        await load(feederId);
+        return before === sessionPromise;
+      }
+    } catch (e) {
+      if (currentFeeder.current === feederId) {
+        const before = sessionPromise;
+        await load(feederId);
+        if (before === sessionPromise) setError((e as Error).message);
+      }
+    }
     finally { lock.current = false; if (mounted.current) setBusy(false); }
   }
   const pendingKeys = useRef(new Map<string, string>());
@@ -425,8 +518,8 @@ function Console({ startGuide, initialView, onHome, onReview, onFailure }: { sta
         <Icon name="check" />{notice.text}
         <button aria-label="Dismiss confirmation" onClick={() => setNotice(null)}><Icon name="close" /></button>
       </div>}
-      {loading && <p role="status">Loading feeder, household and event records…</p>}
-      {!loading && !data && !expired && <section className="panel block"><h2>Controller unavailable</h2><p>Start the API to load the feeder. Use Retry connection above.</p></section>}
+      {loading && <p role="status">Connecting to the simulation. The first visit may take a minute…</p>}
+      {!loading && !data && !expired && <section className="panel block"><h2>Controller unavailable</h2><p>Use Retry connection to reload the simulation.</p></section>}
       {data && <>
         {view === 'Operations' && <>
           <section id="feeder-overview" tabIndex={-1} className="summary-cards ops-metrics" aria-label="Selected feeder metrics"><Metric label="Reduction needed" value={`${number(state?.deficit_kw ?? f.deficit_kw)} kW`} detail={state?.target_phase ? `Phase ${state.target_phase} shortage` : "Forecast shortage on the shared line"} /><Metric label="Safely available" value={`${number((state?.target_phase || state?.equipment_guard) ? proposal?.safely_eligible_kw : f.available_kw)} kW`} detail="Estimated from eligible homes" /><Metric label="Confirmed now" value={`${number(state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0)} kW`} detail={state?.target_phase ? "Estimated on target phase from simulated switches" : "Simulated homes currently on battery"} /><Metric label="Peak confirmed" value={`${number(peakRelief)} kW`} detail={state?.target_phase ? "Highest estimated phase reduction, not measured" : "Highest recorded event snapshot, not a duration guarantee"} /></section>

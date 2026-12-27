@@ -1,3 +1,4 @@
+import { wakeApi } from './wakeApi';
 import { Icon, type IconName } from './Icon';
 import { useEffect, useState } from 'react';
 import './Landing.css';
@@ -12,7 +13,8 @@ function EvidencePreview({openEvidence}: {openEvidence: () => void}) {
   useEffect(() => {
     const controller=new AbortController();
     const base=import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000';
-    fetch(`${base}/evidence/two-event-matrix`, {signal:controller.signal})
+    wakeApi(base)
+      .then(() => fetch(`${base}/evidence/two-event-matrix`, {signal:AbortSignal.any([controller.signal, AbortSignal.timeout(60000)])}))
       .then(response => { if (!response.ok) throw new Error('Unavailable'); return response.json(); })
       .then(data => {
         const run = data.runs.find((r: {scenario:string; seed:number}) => r.scenario === 'reference' && r.seed === 42);

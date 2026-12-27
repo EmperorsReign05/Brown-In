@@ -1,3 +1,5 @@
+import { wakeApi } from './wakeApi';
+import { useDemoHeartbeat } from './useDemoHeartbeat';
 import { Icon } from './Icon';
 import { useEffect, useRef, useState } from 'react';
 import './ReviewerTour.css';
@@ -31,6 +33,7 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
   const [commercialLoading, setCommercialLoading] = useState(false);
   const [retryStep, setRetryStep] = useState(false);
   const session = useRef('');
+  useDemoHeartbeat(apiBase, session);
   const heading = useRef<HTMLHeadingElement>(null);
   const index = results.length;
   const complete = index === steps.length;
@@ -41,12 +44,13 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
   }, [index]);
 
   async function request(path: string, body?: object, useSession = true) {
+    if (path === '/demo/session') await wakeApi(apiBase);
     const response = await fetch(apiBase + path, {
       cache: 'no-store',
       method: body ? 'POST' : 'GET',
       headers: {'Content-Type':'application/json', ...(useSession && session.current ? {'X-BrownIn-Session':session.current} : {})},
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(60000),
     });
     if (response.status === 410) throw new Error('This temporary review expired or the server restarted. Start a fresh review.');
     if (response.status === 404 && path === '/demo/session') {

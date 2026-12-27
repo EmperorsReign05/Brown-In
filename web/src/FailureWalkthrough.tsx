@@ -1,3 +1,5 @@
+import { wakeApi } from './wakeApi';
+import { useDemoHeartbeat } from './useDemoHeartbeat';
 import { Icon } from './Icon';
 import { useEffect, useRef, useState } from 'react';
 import './ReviewerTour.css';
@@ -38,17 +40,19 @@ export function FailureWalkthrough({apiBase, finish}: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const session = useRef('');
+  useDemoHeartbeat(apiBase, session);
   const event = useRef('');
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { window.scrollTo(0, 0); title.current?.focus(); }, []);
 
   async function request(path: string, body?: object) {
+    if (path === '/demo/session') await wakeApi(apiBase);
     const response = await fetch(apiBase + path, {
       method: body ? 'POST' : 'GET',
       cache: 'no-store',
       headers: {'Content-Type': 'application/json', ...(session.current ? {'X-BrownIn-Session': session.current} : {})},
       body: body ? JSON.stringify(body) : undefined,
-      signal: AbortSignal.timeout(30000),
+      signal: AbortSignal.timeout(60000),
     });
     if (response.status === 410) throw new Error('This demo session expired. Start a fresh failure trial.');
     if (response.status === 503) throw new Error('The demo is temporarily unavailable. Start a fresh failure trial and try again.');
@@ -92,7 +96,9 @@ export function FailureWalkthrough({apiBase, finish}: Props) {
       }
       setStage(stage + 1);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'Simulation unavailable.');
+      setError(failure instanceof TypeError || (failure instanceof DOMException && failure.name === 'TimeoutError')
+        ? 'The simulation server is taking longer than expected. Try again shortly.'
+        : failure instanceof Error ? failure.message : 'Simulation unavailable.');
     } finally {
       setBusy(false);
     }
