@@ -20,11 +20,11 @@ def delivery_sample(enrollment):
     return events
 
 
-def commercial_case(enrollment, fixed_cost_multiplier=1, annual_events=40):
+def commercial_case(enrollment, fixed_cost_multiplier=1, annual_events=40, payable_fraction=1):
     events = delivery_sample(enrollment)
     # Credit only the contracted quantity. Price full restoration using the
     # largest draw in the matched sample, including energy above the contract.
-    delivered = min(30, min(row['delivered_kwh'] for row in events))
+    delivered = min(30, min(row['delivered_kwh'] for row in events)) * payable_fraction
     actual_delivered = max(row['delivered_kwh'] for row in events)
     battery = actual_delivered / .85
     grid = battery / .90
@@ -44,6 +44,10 @@ def commercial_case(enrollment, fixed_cost_multiplier=1, annual_events=40):
         'runs': len(events), 'worst_interval_kw': min(row['min_interval_kw'] for row in events), 'recharge_kwh': grid, 'loss_kwh': loss, 'assumptions': assumptions,
         'annual_net': {key: net[key] for key in ('utility_net', 'aggregator_net', 'household_net', 'combined_net')},
         'minimum_fee': floor, 'maximum_fee': ceiling,
+        'minimum_events_to_profit': int(net['fixed_cost'] // assumptions['fee']) + 1,
+        'utility_break_even_kwh': assumptions['fee'] / (assumptions['benefit_rate'] - assumptions['credit_rate']),
+        'household_break_even_credit': (loss * assumptions['energy_rate'] + battery * assumptions['wear_rate']) / delivered,
+        'payable_fraction': payable_fraction,
         'all_positive': all(net[key] > 0 for key in ('utility_net', 'aggregator_net', 'household_net')),
     }
 
@@ -54,4 +58,5 @@ def commercial_comparison():
         {'name': 'Lower enrollment', **commercial_case(.25)},
         {'name': 'Double fixed costs', **commercial_case(.5, fixed_cost_multiplier=2)},
         {'name': '20 events per year', **commercial_case(.5, annual_events=20)},
+        {'name': '20% less eligible for payment', **commercial_case(.5, payable_fraction=.8)},
     ]}

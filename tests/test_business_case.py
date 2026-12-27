@@ -95,13 +95,17 @@ def test_shared_infrastructure_case_and_downside(client, monkeypatch):
     monkeypatch.setenv('BROWNIN_PUBLIC_READ_ONLY', '1')
     response = client.get('/evidence/commercial-case')
     assert response.status_code == 200
-    base, lower, expensive, infrequent = response.json()['cases']
+    base, lower, expensive, infrequent, settlement = response.json()['cases']
     assert base['simulated_full_delivery_runs'] == base['runs'] == 5
     assert base['credited_kwh'] == 30
     assert base['worst_interval_kw'] >= 30
     assert base['all_positive']
     assert base['minimum_fee'] == 125
     assert base['maximum_fee'] == 210
+    assert base['minimum_events_to_profit'] == 30
+    assert settlement['credited_kwh'] == 24
+    assert settlement['annual_net']['utility_net'] == pytest.approx(-80)
+    assert settlement['recharge_kwh'] == base['recharge_kwh']
     net = base['annual_net']
     assert net['combined_net'] == pytest.approx(net['utility_net'] + net['aggregator_net'] + net['household_net'])
     assert lower['credited_kwh'] < base['credited_kwh']

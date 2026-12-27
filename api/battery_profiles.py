@@ -2,12 +2,23 @@
 
 The values below are demonstration assumptions, not device specifications.
 """
+from typing import Literal
+
+BatteryType = Literal['lead_acid', 'tubular', 'flat_plate', 'vrla_gel', 'lithium_ion', 'lifepo4']
+
 PROFILES = {
     'lead_acid': {'label':'Lead-acid', 'discharge_efficiency':.80, 'charge_efficiency':.85,
                   'max_discharge_kw':.5, 'max_charge_kw':.4},
     'lithium_ion': {'label':'Lithium-ion', 'discharge_efficiency':.92, 'charge_efficiency':.93,
                     'max_discharge_kw':1.0, 'max_charge_kw':.8},
 }
+for subtype, label, family in (
+    ('tubular', 'Tubular lead-acid', 'lead_acid'),
+    ('flat_plate', 'Flat-plate lead-acid', 'lead_acid'),
+    ('vrla_gel', 'Sealed lead-acid (VRLA / gel)', 'lead_acid'),
+    ('lifepo4', 'Lithium iron phosphate (LiFePO₄)', 'lithium_ion'),
+):
+    PROFILES[subtype] = {**PROFILES[family], 'label': label, 'model_family': family}
 
 
 def compare_profile(profile, capacity_kwh, soc, reserve, uncertainty, backed_kw,
@@ -49,6 +60,8 @@ def equipment_readiness(home, equipment):
         issues.append('Home is not enrolled.')
     if home.get('medical'):
         issues.append('Home is medically protected.')
+    if home.get('critical_backup'):
+        issues.append('Battery is reserved for critical backup.')
     if home.get('skipped'):
         issues.append('Home opted out.')
     status=equipment.get('inverter_status')

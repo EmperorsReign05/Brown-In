@@ -145,6 +145,8 @@ def select_event_base(homes,e,target,duration=1.0):
     for h in homes:
         if h.get('medical'):
             reasons[h['id']]='MEDICAL_PROTECTED'; continue
+        if h.get('critical_backup'):
+            reasons[h['id']]='CRITICAL_BACKUP'; continue
         if not h.get('enrolled'):
             reasons[h['id']]='NOT_ENROLLED'; continue
         if h.get('skipped'):
@@ -337,6 +339,8 @@ def active_data_issue(home, clock, event=None):
     """Check the active simulated reading before heartbeat refresh or arithmetic."""
     if home.get('medical') != 0:
         return 'MEDICAL_PROTECTED'
+    if home.get('critical_backup'):
+        return 'CRITICAL_BACKUP'
     if home.get('enrolled') != 1:
         return 'CONSENT_WITHDRAWN'
     if home.get('skipped') != 0:

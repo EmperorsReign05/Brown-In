@@ -15,6 +15,7 @@ type View = 'Operations' | 'Households' | 'Field Work' | 'Audit & Limits';
 const views: View[] = ['Operations', 'Households', 'Field Work', 'Audit & Limits'];
 const viewIcons: Record<View, IconName> = { Operations: 'operations', Households: 'households', 'Field Work': 'field', 'Audit & Limits': 'audit' };
 const reasons: Record<string, [string, string]> = {
+  CRITICAL_BACKUP: ['You have kept this battery for critical backup. It is excluded from dispatch.', 'यह बैटरी ज़रूरी बैकअप के लिए आरक्षित है। इसे कार्यक्रम में शामिल नहीं किया जाएगा।'],
   MEDICAL_PROTECTED: ['Medical protection is permanent. Your home cannot be dispatched.', 'चिकित्सा सुरक्षा स्थायी है। आपके घर को शामिल नहीं किया जा सकता।'],
   HOUSEHOLD_SKIPPED: ['You chose to skip. Your relay stays closed on grid supply.', 'आपने आज भाग नहीं लेने का निर्णय लिया है। आपका घर ग्रिड पर रहेगा।'],
   LOW_SOC_RESERVE: ['Battery reserve is too low after allowing for uncertainty and the event duration.', 'अनिश्चितता और अवधि को ध्यान में रखते हुए बैटरी का सुरक्षित भंडार कम है।'],
@@ -503,7 +504,9 @@ function Console({ startGuide, initialView, onHome, onReview, onFailure }: { sta
           {proposal && <section id="envelope-exclusions" tabIndex={-1} className="panel block"><h2>Envelope exclusions</h2><dl className="exclusions">{Object.entries(proposal.exclusions).map(([code, count]) => <div key={code}><dt>{code.replaceAll('_', ' ')}</dt><dd>{number(count as number, 0)}</dd></div>)}</dl></section>}
         </>}
         {view === 'Households' && <><div className="toolbar"><label>Find household<input value={search} placeholder="Pseudonymous home ID" onChange={e => setSearch(e.target.value)} /></label><label>Filter<select value={filter} onChange={e => setFilter(e.target.value)}>{filters.map(([name, value]) => <option value={value} key={name}>{name}</option>)}</select></label><span>{number(visibleHomes.length, 0)} homes</span></div><div id="household-list" tabIndex={-1} className="household-layout"><section className="panel home-list"><table><thead><tr><th>Home</th><th>Battery</th><th>Turns</th><th>Envelope reason</th></tr></thead><tbody>{visibleHomes.map((h: Data) => <tr key={h.id} className={h.id === homeId ? 'chosen' : ''}><td><button aria-pressed={h.id === homeId} onClick={() => { setHomeId(h.id); advance('.home-list tbody button'); }}>{h.id}</button></td><td>{chargeLabel(h.soc_est)}</td><td>{h.turns}</td><td>{h.exclusion_reason.replaceAll('_', ' ')}</td></tr>)}</tbody></table>{!visibleHomes.length && <p className="empty">No homes match these filters.</p>}</section>
-          <aside id="household-preview" tabIndex={-1} className="phone" aria-label="Household mobile preview" lang={hindi ? 'hi' : 'en'}>{home ? <><div className="phone-top"><b>BrownIn · {home.id}</b><button aria-pressed={hindi} onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिन्दी'}</button></div><p>[SIM] {hindi ? 'आपकी बैटरी' : 'Your battery'}</p><h2>{chargeLabel(home.soc_est, hindi)}</h2>{validCharge(home.soc_est) && <progress max={1} value={home.soc_est} aria-label={hindi ? 'बैटरी चार्ज' : 'Battery state of charge'} />}<dl><div><dt>{hindi ? 'इस महीने की बारी' : 'Turns this month'}</dt><dd>{home.turns}</dd></div><div><dt>{hindi ? 'अर्जित क्रेडिट' : 'Earned credit'}</dt><dd>₹{number(home.credit, 2)}</dd></div></dl><section className="explanation"><h3>{hindi ? 'मुझे क्यों चुना या बाहर रखा गया?' : 'Why was I included / excluded?'}</h3><p>{(reasons[home.exclusion_reason] || reasons.ELIGIBLE)[hindi ? 1 : 0]}</p><code>{home.exclusion_reason}</code></section><section className="sms"><h3>SMS / WhatsApp {hindi ? 'पूर्वावलोकन' : 'preview'}</h3><p>{hindi ? `${home.id}: बैटरी ${chargeLabel(home.soc_est, hindi)}। ${home.dispatched ? 'आपकी भागीदारी सक्रिय है। आप अभी छोड़ सकते हैं।' : 'आपकी ग्रिड आपूर्ति जुड़ी है।'}` : `${home.id}: Battery ${chargeLabel(home.soc_est, hindi)}. ${home.dispatched ? 'Your participation is active. You can skip now.' : 'Your grid supply is connected.'}`}</p><small>{hindi ? 'केवल पूर्वावलोकन; संदेश नहीं भेजा गया।' : 'Preview only; no message sent.'}</small></section><button className="primary" disabled={busy || data.publicReadOnly || !!home.skipped} onClick={() => act(() => command(`/homes/${home.id}/skip`), 'Household skip recorded; any active relay released immediately. [SIM]')}>{home.skipped ? (hindi ? 'आज छोड़ दिया' : 'Skipped tonight') : (hindi ? 'आज भाग नहीं लेना' : 'Skip Tonight')}</button></> : <div className="empty"><h2>Household preview</h2><p>Select a home to inspect its live reserve, credit and participation choice.</p></div>}</aside></div><EquipmentScenario home={home} readOnly={!!data.publicReadOnly} /><BatteryProfileLab home={home} /></>}
+          <aside id="household-preview" tabIndex={-1} className="phone" aria-label="Household mobile preview" lang={hindi ? 'hi' : 'en'}>{home ? <><div className="phone-top"><b>BrownIn · {home.id}</b><button aria-pressed={hindi} onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिन्दी'}</button></div><p>[SIM] {hindi ? 'आपकी बैटरी' : 'Your battery'}</p><h2>{chargeLabel(home.soc_est, hindi)}</h2>{validCharge(home.soc_est) && <progress max={1} value={home.soc_est} aria-label={hindi ? 'बैटरी चार्ज' : 'Battery state of charge'} />}<dl><div><dt>{hindi ? 'इस महीने की बारी' : 'Turns this month'}</dt><dd>{home.turns}</dd></div><div><dt>{hindi ? 'अर्जित क्रेडिट' : 'Earned credit'}</dt><dd>₹{number(home.credit, 2)}</dd></div></dl><section className="explanation"><h3>{hindi ? 'मुझे क्यों चुना या बाहर रखा गया?' : 'Why was I included / excluded?'}</h3><p>{(reasons[home.exclusion_reason] || reasons.ELIGIBLE)[hindi ? 1 : 0]}</p><code>{home.exclusion_reason}</code></section><HouseholdPreferences key={home.id} home={home} disabled={busy || data.publicReadOnly} hindi={hindi}
+            save={preferences => act(() => api(`/homes/${home.id}/preferences`, preferences), 'Household preferences saved. [SIM]')} />
+            <section className="sms"><h3>SMS / WhatsApp {hindi ? 'पूर्वावलोकन' : 'preview'}</h3><p>{hindi ? `${home.id}: बैटरी ${chargeLabel(home.soc_est, hindi)}। ${home.dispatched ? 'आपकी भागीदारी सक्रिय है। आप अभी छोड़ सकते हैं।' : 'आपकी ग्रिड आपूर्ति जुड़ी है।'}` : `${home.id}: Battery ${chargeLabel(home.soc_est, hindi)}. ${home.dispatched ? 'Your participation is active. You can skip now.' : 'Your grid supply is connected.'}`}</p><small>{hindi ? 'केवल पूर्वावलोकन; संदेश नहीं भेजा गया।' : 'Preview only; no message sent.'}</small></section><button className="primary" disabled={busy || data.publicReadOnly || !!home.skipped} onClick={() => act(() => command(`/homes/${home.id}/skip`), 'Household skip recorded; any active relay released immediately. [SIM]')}>{home.skipped ? (hindi ? 'आज छोड़ दिया' : 'Skipped tonight') : (hindi ? 'आज भाग नहीं लेना' : 'Skip Tonight')}</button></> : <div className="empty"><h2>Household preview</h2><p>Select a home to inspect its live reserve, credit and participation choice.</p></div>}</aside></div><EquipmentScenario home={home} readOnly={!!data.publicReadOnly} /><BatteryProfileLab home={home} /></>}
         {view === 'Field Work' && <><section id="commission" tabIndex={-1} data-tour="commission" className="panel block">
           <h2>Commissioning checklist</h2>
           <p>Select a household, mark the checks, then save them together. This is a simulated record.</p>
@@ -564,6 +567,41 @@ function Console({ startGuide, initialView, onHome, onReview, onFailure }: { sta
     </main>
   </div>;
 }
+const batteryTypes: Record<string, [string, string]> = {
+  tubular: ['Tubular lead-acid', 'ट्यूब्युलर लेड-एसिड'],
+  flat_plate: ['Flat-plate lead-acid', 'फ्लैट-प्लेट लेड-एसिड'],
+  vrla_gel: ['Sealed lead-acid (VRLA / gel)', 'सीलबंद लेड-एसिड (VRLA / जेल)'],
+  lifepo4: ['Lithium iron phosphate (LiFePO₄)', 'लिथियम आयरन फॉस्फेट (LiFePO₄)'],
+  lead_acid: ['Lead-acid (subtype unspecified)', 'लेड-एसिड (उपप्रकार अज्ञात)'],
+  lithium_ion: ['Lithium-ion (subtype unspecified)', 'लिथियम-आयन (उपप्रकार अज्ञात)'],
+};
+
+function HouseholdPreferences({home, disabled, hindi, save}: {
+  home: Data; disabled: boolean; hindi: boolean;
+  save: (preferences: {critical_backup: boolean; battery_type: string | null}) => Promise<boolean | undefined>;
+}) {
+  const savedType = !!batteryTypes[home.battery_type] ? home.battery_type : '';
+  const [draft, setDraft] = useState<{critical_backup: boolean; battery_type: string} | null>(null);
+  const selection = draft ?? {critical_backup: !!home.critical_backup, battery_type: savedType};
+  const changed = selection.critical_backup !== !!home.critical_backup || selection.battery_type !== savedType;
+  return <section className="household-preferences">
+    <h3>{hindi ? 'बैटरी की प्राथमिकताएँ' : 'Battery preferences'}</h3>
+    <label className="critical-backup"><input type="checkbox" checked={selection.critical_backup} disabled={disabled}
+      onChange={event => setDraft({...selection, critical_backup: event.target.checked})} />
+      {hindi ? 'ज़रूरी बैकअप के लिए आरक्षित रखें' : 'Keep this battery for critical backup'}</label>
+    <p>{hindi ? 'सहेजने पर बैटरी कार्यक्रम से बाहर होगी।' : 'Saving this choice excludes the home from dispatch and ends any active participation.'}</p>
+    <label>{hindi ? 'बैटरी का प्रकार' : 'Battery type'}<select value={selection.battery_type} disabled={disabled}
+      onChange={event => setDraft({...selection, battery_type: event.target.value})}>
+      <option value="">{hindi ? 'अज्ञात' : 'Unknown'}</option>
+      {Object.entries(batteryTypes).map(([type, labels]) => <option key={type} value={type}>{labels[hindi ? 1 : 0]}</option>)}
+    </select></label>
+    <p>{hindi ? 'यह चयन उपकरण का सत्यापन नहीं है।' : 'The battery type applies to future equipment-checked proposals. Independent equipment verification is still required.'}</p>
+    <button disabled={disabled || !changed} onClick={async () => {
+      if (await save({...selection, battery_type: selection.battery_type || null})) setDraft(null);
+    }}>{hindi ? 'प्राथमिकताएँ सहेजें' : 'Save battery preferences'}</button>
+  </section>;
+}
+
 function Metric({ label, value, detail }: { label: string; value: string; detail: string }) { return <article className="summary"><span>{label}</span><h2>{value}</h2><p>{detail}</p></article>; }
 function LoadChart({ points }: { points: Data[] }) {
   return <div className="chart"><ResponsiveContainer width="100%" height={280}><ComposedChart data={points} margin={{ left: -10, right: 10, top: 10 }}><CartesianGrid vertical={false} stroke="#d9e5e0" /><XAxis dataKey="timestamp" tickFormatter={t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} minTickGap={40} /><YAxis /><Tooltip labelFormatter={t => new Date(t).toLocaleString()} /><Legend /><Line isAnimationActive={false} dataKey="forecast_net_load_kw" name="Forecast Net Load" stroke="#2d84af" dot={false} strokeWidth={2} /><Line isAnimationActive={false} dataKey="available_supply_kw" name="Available Supply" stroke="#607468" strokeDasharray="5 5" dot={false} /><Line isAnimationActive={false} dataKey="post_brownin_net_load_kw" name="Post-BrownIn Net Load" stroke="#16804d" dot={false} strokeWidth={3} /></ComposedChart></ResponsiveContainer></div>;
@@ -732,8 +770,7 @@ function BatteryProfileLab({ home }: { home?: Data }) {
       home.battery_nameplate_kwh > 0 && home.battery_nameplate_kwh <= 100 &&
       typeof home.soc_est === 'number' && home.soc_est >= 0 && home.soc_est <= 1 &&
       typeof home.backed_kw === 'number' && home.backed_kw > 0 && home.backed_kw <= 100;
-    const homeProfile = home?.battery_type === 'lead_acid' || home?.battery_type === 'lithium_ion'
-      ? home.battery_type : 'unknown';
+    const homeProfile = batteryTypes[home?.battery_type] ? home?.battery_type : 'unknown';
     const inputs = source === 'household'
       ? {profile: hasInputs ? homeProfile : 'unknown',
          ...(hasInputs ? {capacity_kwh:home.battery_nameplate_kwh, soc:home.soc_est, backed_kw:home.backed_kw} : {})}
@@ -758,7 +795,7 @@ function BatteryProfileLab({ home }: { home?: Data }) {
         <option value="example">Example battery</option><option value="household">Selected household</option>
       </select></label>
       {source === 'example' && <label>Battery type<select value={profile} onChange={e => setProfile(e.target.value)}>
-        <option value="lead_acid">Lead-acid</option><option value="lithium_ion">Lithium-ion</option><option value="unknown">Unknown</option>
+        {Object.entries(batteryTypes).map(([type, [label]]) => <option key={type} value={type}>{label}</option>)}<option value="unknown">Unknown</option>
       </select></label>}
       <label>Remaining usable capacity<select value={health} onChange={e => setHealth(e.target.value)}>
         <option value="1">100% of rated capacity</option><option value="0.8">80% of rated capacity</option><option value="0.6">60% of rated capacity</option>
@@ -773,7 +810,8 @@ function BatteryProfileLab({ home }: { home?: Data }) {
         <option value="">Not estimated</option><option value="0">₹0 / battery kWh</option><option value="1">₹1 / battery kWh</option><option value="5">₹5 / battery kWh</option><option value="10">₹10 / battery kWh</option>
       </select></label>
     </div>
-    {source === 'household' ? <p>{home ? <>Selected home {home.id}: {home.battery_type === 'lead_acid' ? 'lead-acid' : home.battery_type === 'lithium_ion' ? 'lithium-ion' : 'battery type unknown'}; {home.battery_age_months == null ? 'age unknown' : `synthetic age ${home.battery_age_months} months`}. Its synthetic rated capacity, estimated charge and backed load are used when available.</> : 'Select a home in the table above to compare its battery.'} The age shown does not calculate battery health.</p> : <p>Example inputs: 2 kWh rated capacity, 80% estimated charge and a 0.2 kW backed load.</p>}
+    {result?.model_family && <p>This subtype uses the generic {result.model_family === 'lead_acid' ? 'lead-acid' : 'lithium-ion'} simulation parameters. Actual limits depend on the battery and inverter model.</p>}
+    {source === 'household' ? <p>{home ? <>Selected home {home.id}: {batteryTypes[home.battery_type]?.[0] ?? 'battery type unknown'}; {home.battery_age_months == null ? 'age unknown' : `synthetic age ${home.battery_age_months} months`}. Its synthetic rated capacity, estimated charge and backed load are used when available.</> : 'Select a home in the table above to compare its battery.'} The age shown does not calculate battery health.</p> : <p>Example inputs: 2 kWh rated capacity, 80% estimated charge and a 0.2 kW backed load.</p>}
     <p>Both comparisons use the selected uncertainty, a 30% reserve and a one-hour request. Capacity and temperature factors are user-chosen assumptions, not calculated from age or a temperature reading.</p>
     {source === 'household' && !home ? null : failed ? <p role="status">Battery comparison unavailable. Check the API connection.</p> : !result ? <p role="status">Calculating comparison…</p> : result.status === 'unknown' ?
       <p role="status"><b>Cannot estimate.</b> Battery type or required input is unknown, so this comparison cannot estimate eligibility.</p> :

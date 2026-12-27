@@ -27,6 +27,19 @@ def skip_home(con,key):
     return {'home_id':c.public_id(key),'skipped':True,'label':'[SIM]'}
 
 
+def set_preferences(con, key, critical_backup, battery_type):
+    home = con.execute('SELECT critical_backup, battery_type FROM home WHERE id=?', (key,)).fetchone()
+    if home is None:
+        raise HTTPException(404, 'Unknown home')
+    con.execute('UPDATE home SET critical_backup=?, battery_type=? WHERE id=?', (critical_backup, battery_type, key))
+    if critical_backup and not home['critical_backup']:
+        for row in con.execute("SELECT * FROM dispatch WHERE home_id=? AND status='relay_confirmed_open'", (key,)).fetchall():
+            event = c.row_event(con, row['event_id'])
+            c.release(con, event, dict(row), 'CRITICAL_BACKUP')
+            c.snapshot(con, event)
+    return {'critical_backup': critical_backup, 'battery_type': battery_type}
+
+
 def inject(con,e,kind,count,home_id):
     blocked=False
     if e['status'] not in ('approved','running','proposed'): raise HTTPException(409,'Fault injection requires an active or proposed event')
@@ -78,7 +91,7 @@ def inject(con,e,kind,count,home_id):
 def capture(con, event):
     feeder = event['feeder_id']
     fields = ('id','feeder_id','enrolled','medical','skipped','soc_est','soc_true','turns',
-              'backed_kw','last_telemetry_ts','cap_kwh','online','reach')
+              'backed_kw','last_telemetry_ts','cap_kwh','online','reach','critical_backup')
     homes = [{key: home[key] for key in fields} for home in c.households(con,feeder)]
     start = {'model_version': VERSION, 'event': event, 'homes': homes,
              'feeder': dict(con.execute('SELECT * FROM feeder WHERE id=?',(feeder,)).fetchone())}
@@ -169,6 +182,8 @@ def verify(bundle):
                     c.recover(con,event,command['policy'],command['start_slot'],command['slots'])
                 elif action=='skip':
                     skip_home(con,command['home_id'])
+                elif action == 'household_preferences':
+                    set_preferences(con, command['home_id'], command['critical_backup'], command['battery_type'])
                 elif action=='fault':
                     inject(con,event,command['kind'],command['count'],command['home_id'])
                 else:

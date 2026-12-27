@@ -185,3 +185,8 @@ select:disabled { cursor: not-allowed; opacity: .65; }
 @media (max-width: 520px) {
   .business-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
 }
+
+.household-preferences { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
+.household-preferences .critical-backup { flex-direction: row; align-items: start; }
+.household-preferences .critical-backup input { margin: 3px 0 0; }
+.household-preferences p { font-size: 13px; margin: 8px 0 12px; }

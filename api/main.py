@@ -19,6 +19,7 @@ from forecasts import benchmark
 from auth import issue_demo_token, read_only_token
 from api import controller as c
 from api import replay as evidence_replay
+from api.battery_profiles import BatteryType
 
 app=FastAPI(title='BrownIn [SIM] API')
 init_db()
@@ -94,7 +95,7 @@ class EventCreate(BaseModel):
     forecast_deficit_kw:float|None=Field(default=None,ge=0,le=10000,allow_inf_nan=False)
     uncertainty:float=Field(default=.07,ge=0,le=1,allow_inf_nan=False)
 class BatteryComparison(BaseModel):
-    profile: Literal['lead_acid','lithium_ion','unknown']
+    profile: BatteryType | Literal['unknown']
     capacity_kwh: float = Field(default=2, gt=0, le=100, allow_inf_nan=False)
     soc: float = Field(default=.8, ge=0, le=1, allow_inf_nan=False)
     reserve: float = Field(default=.3, ge=0, le=1, allow_inf_nan=False)
@@ -566,6 +567,25 @@ def skip(hid:str, idempotency_key:str|None=Header(default=None,max_length=128)):
                 evidence_replay.record(con,dict(row),'skip',home_id=key)
             return evidence_replay.skip_home(con,key)
         return evidence_replay.once(con, f'home/{key}/skip', idempotency_key, run)
+
+class HouseholdPreferences(BaseModel):
+    critical_backup: bool
+    battery_type: BatteryType | None
+
+
+@app.post('/homes/{hid}/preferences', dependencies=[Depends(read_only_token)])
+def save_household_preferences(hid: str, payload: HouseholdPreferences):
+    with transaction() as con:
+        key = home_key(hid)
+        preferences = payload.model_dump()
+        result = evidence_replay.set_preferences(con, key, **preferences)
+        for row in con.execute(
+            "SELECT e.* FROM event e JOIN home h ON e.feeder_id=h.feeder_id "
+            "WHERE h.id=? AND e.status IN ('draft','proposed','approved','running')", (key,)
+        ).fetchall():
+            evidence_replay.record(con, dict(row), 'household_preferences', home_id=key, **preferences)
+        return result
+
 
 @app.post('/homes/{hid}/commissioning',dependencies=[Depends(read_only_token)])
 def commissioning(hid:str,payload:Commission | CommissionBatch):

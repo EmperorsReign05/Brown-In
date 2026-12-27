@@ -85,6 +85,21 @@ def test_medical_override_audited(client,proposed):
     case=client.get(f'/events/{proposed}/safety-case').json()
     assert case['faults_injected'][0]['code']=='MEDICAL_PROTECTED_IMMUTABLE'
 
+
+def test_critical_backup_releases_home_and_replays(client, proposed):
+    path = f'/events/{proposed}'
+    client.post(path + '/approve').raise_for_status()
+    home = next(row for row in client.get('/homes').json()['homes'] if row['dispatched'])
+    preference = f"/homes/{home['id']}/preferences"
+    client.post(preference, json={'critical_backup': True, 'battery_type': 'lifepo4'}).raise_for_status()
+    updated = next(row for row in client.get('/homes').json()['homes'] if row['id'] == home['id'])
+    assert not updated['dispatched']
+    assert updated['exclusion_reason'] == 'CRITICAL_BACKUP'
+    assert updated['battery_type'] == 'lifepo4'
+    client.post(path + '/step').raise_for_status()
+    client.post(path + '/close').raise_for_status()
+    assert client.post(path + '/verify-replay').json()['matched']
+
 def test_stale_fault_commissioning_and_auth(client,proposed):
     r=client.post(f'/events/{proposed}/inject-fault',json={'type':'stale_telemetry','count':20})
     assert r.json()['count']==20

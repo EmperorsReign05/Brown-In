@@ -13,7 +13,7 @@ const steps = [
   ['Recharge without adding to the strain', 'Stop the trial and compare charging all at once with charging only when the line has room.', 'Close the event'],
   ['What if it turns cloudy?', 'Compare sunny and cloudy charging for homes with and without panels. Then see what happens if another shortage arrives after an hour.', 'Compare recovery strategies'],
   ['Check whether the results repeat', 'Run the same simulated actions again and check whether they produce the same results.', 'Verify replay'],
-  ['Could this pay for itself?', 'Compare this small trial with a separate programme that uses existing equipment and shares operating costs.', 'Calculate annual economics'],
+  ['Could this pay for itself?', 'Review a feeder service using existing equipment. See the conditions each party needs to break even.', 'Calculate annual economics'],
 ] as const;
 
 const format = (value: number) => value.toLocaleString('en-IN', {maximumFractionDigits: 2});
@@ -102,7 +102,7 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
           setSolarUnavailable(solarResult.status === 'rejected');
         } else if (index === 6) result = await post('verify-replay');
         else {
-          result = await post('business-case');
+          result = {};
           void loadCommercial();
         }
       }
@@ -139,7 +139,7 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
     setSolarUnavailable(false);
   }
 
-  const [refusal, plan, first, fault, closed, second, replay, costs] = results;
+  const [refusal, plan, first, fault, closed, second, replay] = results;
   const outcomes = [
     refusal && <><strong>Request refused.</strong> {refusal.eligible_homes} eligible homes offer {format(refusal.safely_eligible_kw)} kW. The remaining gap is <strong>{format(refusal.deficit_kw-refusal.safely_eligible_kw)} kW</strong>.</>,
     plan && <>{plan.recruited_homes} homes proposed for <strong>{format(plan.expected_relief_kw)} kW</strong>, including a planning margin.</>,
@@ -148,14 +148,10 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
     closed && <><strong>{closed.rebound.policies.feeder_aware.phase_peaks_kw.A > closed.rebound.limits_kw.A ? 'Slower charging helped, but the line was still overloaded.' : 'Charging stayed within the line limit.'}</strong> Peak demand: <strong>{format(closed.rebound.policies.immediate.phase_peaks_kw.A)} kW</strong> immediately versus <strong>{format(closed.rebound.policies.feeder_aware.phase_peaks_kw.A)} kW</strong> with phase limits. The assumed limit is {format(closed.rebound.limits_kw.A)} kW. {closed.rebound.curve[0].baseline_phases_kw.A > closed.rebound.limits_kw.A && "Other demand already exceeds that limit. Charging controls alone cannot clear the overload."}</>,
     second && <>For the {format(second.target_kw)} kW request, the remaining gap is <strong>{format(second.policies[0].second_shortfall_kw)} kW</strong> after immediate charging and <strong>{format(second.policies[1].second_shortfall_kw)} kW</strong> after constrained charging.</>,
     replay && <>{replay.matched ? 'Repeating the same simulated actions produced the same results.' : 'Replay differed. Review the event before relying on its results.'}</>,
-    costs && <>Combined annual net: <strong>{costs.cases[1].combined_net < 0 ? "−" : ""}₹{format(Math.abs(costs.cases[1].combined_net))}</strong>. {costs.cases[1].combined_net < 0 ? 'The assumed costs exceed the value of this small trial.' : 'The assumed value covers the costs.'}</>,
   ];
 
-  const economics = costs?.cases[1];
   const sharedCase = commercial?.cases[0];
   const weatherCases = solar?.scenarios.filter((row: Result) => ['Sunny', 'Cloudy'].includes(row.weather));
-  const minimumFee = economics?.events > 0 ? economics.fixed_cost / economics.events : null;
-  const maximumFee = economics?.events > 0 ? (economics.utility_benefit - economics.credits) / economics.events : null;
 
   return <div className="review-flow">
     <ProductHeader home={finish} current="Quick walkthrough">
@@ -193,7 +189,7 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
       </div>}
       {complete && <div className="review-business">
         <p>The proposed service pays households for measured reductions in grid demand and uses compatible equipment already in place. The DISCOM pays an aggregator to run the programme across enough homes to share the operating costs.</p>
-        <div className="review-summary">
+        <div className="review-summary review-business-summary">
           <div><h3>Shared-infrastructure programme</h3>
             {sharedCase ? <>
               <p>{sharedCase.all_positive ? 'All three groups gain under the model assumptions.' : 'At least one group loses under the model assumptions.'}</p>
@@ -206,7 +202,6 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
               <p>Assumes {format(sharedCase.credited_kwh)} kWh paid per event, {sharedCase.assumptions.annual_events} events per year, and ₹{format(sharedCase.minimum_fee * sharedCase.assumptions.annual_events)} in annual fixed costs.</p>
             </> : commercialLoading ? <p role="status">Loading the commercial case…</p> : <p>{commercialError || 'Commercial results are unavailable.'} <button onClick={loadCommercial}>Retry comparison</button></p>}
           </div>
-          <div><h3>Small Phase A trial</h3><p>{outcomes[7]}</p><p>This separate scenario tests how BrownIn responds to a local shortage and a device failure. Under its own cost assumptions, it is too small to sustain as a standalone service.</p></div>
         </div>
       </div>}
       {complete && <dl className="review-summary">
@@ -222,15 +217,23 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
           {busy ? 'Running simulation…' : complete || (error && !retryStep) ? 'Start a fresh review' : error ? 'Retry connection' : steps[index][2]}
         </button>
       </div>
-      {complete && <details><summary>Economic assumptions</summary>
-        <p>The base case repeats this trial {format(economics.events)} times per year and spreads ₹50,000 of installation over five years. Per delivered kWh: ₹10 utility value and ₹8 household credit. Electricity losses cost ₹8 per kWh and battery wear costs ₹1 per battery kWh. The aggregator receives ₹100 per event and pays ₹5,000 per year for operations and verification, plus installation. Credits and fees cancel in the combined net.</p>
-      </details>}
-      {complete && <details><summary>What would it take to break even?</summary>
-        <p>{costs.break_even_events == null
-          ? 'Repeating this trial cannot cover fixed costs at the assumed per-event margin.'
-          : `Combined break-even requires about ${format(Math.ceil(costs.break_even_events))} events a year if each event delivers the same energy at the same rates. That frequency needs validation.`}</p>
-        {minimumFee != null && maximumFee != null && <p>At {format(economics.events)} events per year, the aggregator needs at least ₹{format(minimumFee)} per event to cover its fixed costs. The utility can pay up to ₹{format(maximumFee)} per event before its estimated net turns negative, after paying household credits. {minimumFee > maximumFee && 'The fee cannot close this gap on its own. Test lower fixed costs, greater verified delivery or a higher-value service.'}</p>}
-        <p>Household annual net after credits, electricity losses and wear: {economics.household_net < 0 ? '−' : ''}₹{format(Math.abs(economics.household_net))}. A viable offer also needs to cover household costs.</p>
+      {complete && sharedCase?.minimum_events_to_profit != null && <section className="commercial-gates">
+        <h2>What has to be true?</h2>
+        <ul>
+          <li><strong>DISCOM:</strong> more than {format(sharedCase.utility_break_even_kwh)} kWh eligible for payment per event at the assumed fee and rates.</li>
+          <li><strong>Aggregator:</strong> at least {sharedCase.minimum_events_to_profit} paid events a year at the assumed fee and fixed costs.</li>
+          <li><strong>Households:</strong> more than ₹{format(sharedCase.household_break_even_credit)}/kWh in credit to cover pooled modelled losses and wear. Confirm compensation home by home in a pilot.</li>
+        </ul>
+        <p>Test the service against the cheapest feasible alternative at the same feeder, time and duration. If the meter cannot substantiate a reduction, the proposed pilot would exclude it from settlement.</p>
+      </section>}
+      {complete && <details>
+        <summary>Sources and measurement method</summary>
+        <p>Agree a baseline with the DISCOM before the pilot, meter the event at the point of constraint, and measure recharge separately. Record refusals and failed deliveries. The sources below support the method and design. Every rupee input on this page is a BrownIn scenario assumption.</p>
+        <ul>
+          <li><a href="https://derc.gov.in/node/88384">DERC demand-side management regulations and baseline framework</a></li>
+          <li><a href="https://www.tatapower.com/news-and-media/media-releases/tata-power-joins-hands-with-autogrid-to-expand-ai-enabled-smart-energy-management-system-in-mumbai">Tata Power Mumbai demand-response programme announcement</a></li>
+          <li><a href="https://www.energy.gov/sites/prod/files/NAPDR%20M%26V.pdf">US DOE demand-response measurement and verification methods</a></li>
+        </ul>
       </details>}
       {complete && <details className="commercial-case"><summary>Commercial assumptions and downside cases</summary>
         <p>A separate 30 kW, one-hour feeder service assumes compatible inverters and existing metering. The aggregator shares software and onboarding across homes. The rates and costs below are planning assumptions for a utility study.</p>

@@ -1,6 +1,18 @@
 import pytest
 
 
+@pytest.mark.parametrize(('profile', 'family'), [
+    ('tubular', 'lead_acid'), ('flat_plate', 'lead_acid'),
+    ('vrla_gel', 'lead_acid'), ('lifepo4', 'lithium_ion'),
+])
+def test_battery_subtypes_use_existing_family_assumptions(client, profile, family):
+    subtype = client.post('/battery/compare', json={'profile': profile}).json()
+    generic = client.post('/battery/compare', json={'profile': family}).json()
+    assert subtype['model_family'] == family
+    for key in ('available_load_kwh', 'max_charge_kw', 'discharge_efficiency'):
+        assert subtype[key] == generic[key]
+
+
 def test_profiles_use_explicit_capacity_factors_and_efficiencies(client):
     base={'capacity_kwh':2, 'soc':.8, 'reserve':.3, 'uncertainty':.07,
           'backed_kw':.2, 'usable_fraction':.8, 'temperature_factor':1,

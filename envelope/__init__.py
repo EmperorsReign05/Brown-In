@@ -6,6 +6,8 @@ MAX_TELEMETRY_AGE_SEC = 120
 def eligible(home, est_soc, turns, p, power_kw, duration_h, eta=0.85, now=None):
     if home['medical']:
         return False, 'MEDICAL_PROTECTED'
+    if home.get('critical_backup'):
+        return False, 'CRITICAL_BACKUP'
     if not home['enrolled']:
         return False, 'NOT_ENROLLED'
     if home.get('skipped'):
