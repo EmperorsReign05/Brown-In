@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useEffect, useRef, useState } from 'react';
 import './ReviewerTour.css';
 import { ProductHeader } from './ProductHeader';
@@ -216,7 +217,7 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
       {complete && <p>A pilot must confirm repeatable delivery, operating costs and what the DISCOM would pay.</p>}
       {error && <p role="alert">{error}</p>}
       <div className="review-actions">
-        {complete && <button className="primary" onClick={openConsole}>Open Operations <span aria-hidden="true">→</span></button>}
+        {complete && <button className="primary" onClick={openConsole}>Open Operations <Icon name="right" /></button>}
         <button className={complete ? 'product-link' : 'primary'} disabled={busy} onClick={complete || (error && !retryStep) ? reset : run}>
           {busy ? 'Running simulation…' : complete || (error && !retryStep) ? 'Start a fresh review' : error ? 'Retry connection' : steps[index][2]}
         </button>

@@ -1,3 +1,4 @@
+import { Icon, type IconName } from './Icon';
 import { useEffect, useState } from 'react';
 import './Landing.css';
 import { ProductHeader } from './ProductHeader';
@@ -32,7 +33,7 @@ function EvidencePreview({openEvidence}: {openEvidence: () => void}) {
       <span className="surface-label">Simulated evidence · 5 seeds</span>
       <h2 id="evidence-heading">What happens when batteries recharge?</h2>
       <p>Homes use their batteries for an hour, recharge for an hour, then face a second shortage. Compare the remaining gap and the cost of slower recovery. BrownIn limits charging to spare capacity, which can delay recovery.</p>
-      <button className="product-link" onClick={openEvidence}>Explore the full comparison →</button>
+      <button className="product-link" onClick={openEvidence}>Explore the full comparison <Icon name="right" /></button>
     </div>
     <div className="evidence-result">
       {rows ? <>
@@ -58,7 +59,7 @@ function EvidencePreview({openEvidence}: {openEvidence: () => void}) {
 export function Landing({openConsole, startTour, startReview, startFailure, openEvidence}: Props) {
   return <div className="landing">
     <ProductHeader home={() => window.scrollTo(0, 0)} current="Overview">
-      <button className="product-link" onClick={openConsole}>Operations console <span aria-hidden="true">↗</span></button>
+      <button className="product-link" onClick={openConsole}>Operations console <Icon name="right" /></button>
     </ProductHeader>
     <main>
       <section className="landing-hero">
@@ -66,8 +67,10 @@ export function Landing({openConsole, startTour, startReview, startFailure, open
           <span className="surface-label">Distribution grid simulation</span>
           <h1>Use home batteries to ease local power shortages.</h1>
           <p>When a neighbourhood line is short of power, willing homes can briefly run some appliances on their own batteries. BrownIn helps an operator decide whether enough homes can help and when they can recharge.</p>
-          <button className="primary landing-start" onClick={startReview}>Start Quick walkthrough <span aria-hidden="true">→</span></button>
-          <p className="landing-session-note">About five minutes · Your own temporary simulation</p>
+          <div className="landing-actions">
+            <a className="primary landing-start" href="#walkthroughs" onClick={() => document.getElementById('workspace-routes')?.focus({ preventScroll: true })}>Walkthroughs <Icon name="down" /></a>
+            <button className="landing-start" onClick={openConsole}>Open Console <Icon name="right" /></button>
+          </div>
         </div>
         <aside className="scenario-preview" aria-labelledby="featured-scenario">
           <div className="scenario-preview-header"><span>Walkthrough scenario</span><span className="surface-label">Simulated</span></div>
@@ -85,19 +88,26 @@ export function Landing({openConsole, startTour, startReview, startFailure, open
           </div>
         </aside>
       </section>
-      <section className="landing-workspace" aria-labelledby="workspace-routes">
-        <h2 id="workspace-routes">Explore the simulator</h2>
+      <section id="walkthroughs" className="landing-workspace" aria-labelledby="workspace-routes">
+        <h2 tabIndex={-1} id="workspace-routes">Choose a walkthrough</h2>
         <div className="landing-routes">
-          <article><h3>Operations console</h3><p>Choose a feeder, plan an event and track delivery and recovery.</p><button onClick={openConsole}>Open Operations <span aria-hidden="true">→</span></button></article>
-          <article><h3>Full walkthrough</h3><p>Follow in-console guidance through Operations, Households, Field Work and Audit.</p><button onClick={startTour}>Start full walkthrough <span aria-hidden="true">→</span></button></article>
-          <article><h3>Failure walkthrough</h3><p>See how the simulation responds to device loss, stale readings and withdrawn consent.</p><button onClick={startFailure}>Explore failure cases <span aria-hidden="true">→</span></button></article>
+          {([
+            ['quick', 'Quick walkthrough', 'Follow one shortage from the safety decision through recharge and the business case.', 'Start Quick walkthrough', startReview],
+            ['guide', 'Full walkthrough', 'Explore Operations, Households, Field Work and Audit with 29 in-console steps.', 'Start full walkthrough', startTour],
+            ['failure', 'Failure walkthrough', 'Test how the simulator responds when a device loses contact, readings go stale or a home withdraws consent.', 'Start failure walkthrough', startFailure],
+          ] satisfies [IconName, string, string, string, () => void][]).map(([icon, title, description, action, open]) => <article key={title}>
+            <span className="landing-route-icon"><Icon name={icon} /></span>
+            <h3>{title}</h3>
+            <p>{description}</p>
+            <button onClick={open}>{action} <Icon name="right" /></button>
+          </article>)}
         </div>
       </section>
       <EvidencePreview openEvidence={openEvidence}/>
     </main>
     <footer className="landing-footer">
       <p>BrownIn uses synthetic households and emulated devices. Utility approval, verified equipment and independent field testing are required before deployment.</p>
-      <button className="product-link" onClick={openEvidence}>Audit &amp; Limits <span aria-hidden="true">↗</span></button>
+      <button className="product-link" onClick={openEvidence}>Audit &amp; Limits <Icon name="right" /></button>
     </footer>
   </div>;
 }

@@ -4,6 +4,7 @@ import './App.css';
 import { FailureWalkthrough } from './FailureWalkthrough';
 import { ReviewerTour } from './ReviewerTour';
 import { Landing } from './Landing';
+import { Icon, type IconName } from './Icon';
 import { BrownInBrand } from './ProductHeader';
 import './Product.css';
 import { stops, tourActions, Walkthrough } from './Walkthrough';
@@ -12,7 +13,7 @@ const API = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL ||
 type Data = Record<string, any>;
 type View = 'Operations' | 'Households' | 'Field Work' | 'Audit & Limits';
 const views: View[] = ['Operations', 'Households', 'Field Work', 'Audit & Limits'];
-const viewIcons: Record<View, string> = { Operations: '◫', Households: '⌂', 'Field Work': '⚒', 'Audit & Limits': '≡' };
+const viewIcons: Record<View, IconName> = { Operations: 'operations', Households: 'households', 'Field Work': 'field', 'Audit & Limits': 'audit' };
 const reasons: Record<string, [string, string]> = {
   MEDICAL_PROTECTED: ['Medical protection is permanent. Your home cannot be dispatched.', 'चिकित्सा सुरक्षा स्थायी है। आपके घर को शामिल नहीं किया जा सकता।'],
   HOUSEHOLD_SKIPPED: ['You chose to skip. Your relay stays closed on grid supply.', 'आपने आज भाग नहीं लेने का निर्णय लिया है। आपका घर ग्रिड पर रहेगा।'],
@@ -145,13 +146,10 @@ export default function App() {
 function Console({ startGuide, initialView, onHome, onReview, onFailure }: { startGuide: boolean; initialView: View; onHome: () => void; onReview: () => void; onFailure: () => void }) {
   const [view, setView] = useState<View>(initialView);
   const [tour, setTour] = useState<number | null>(null);
-  const [collapsed, setCollapsed] = useState(() => {
-    try { return localStorage.getItem('brownin-nav-collapsed') === 'yes'; }
-    catch { return false; }
-  });
   const [menuOpen, setMenuOpen] = useState(false);
   const [sectionsOpen, setSectionsOpen] = useState(true);
   const [walkthroughsOpen, setWalkthroughsOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState<string | null>(null);
   const [sectionJump, setSectionJump] = useState<string | null>(null);
   useLayoutEffect(() => {
     if (!sectionJump) return;
@@ -161,20 +159,15 @@ function Console({ startGuide, initialView, onHome, onReview, onFailure }: { sta
     target?.scrollIntoView({ block: 'start' });
     setSectionJump(null);
   }, [sectionJump]);
-  function toggleSidebar() {
-    const next = !collapsed;
-    setCollapsed(next);
-    try { localStorage.setItem('brownin-nav-collapsed', next ? 'yes' : 'no'); } catch { /* Storage is optional. */ }
-  }
   const [error, setError] = useState('');
   const expired = error === expiredSessionMessage;
   function go(next: number) {
     if (!stops[next]) { setTour(null); return; }
     if (stops[next][1].startsWith('[data-view=')) {
       setMenuOpen(true);
-      setCollapsed(false);
     }
     setSectionsOpen(true);
+    setActiveSection(null);
     setView(stops[next][0]);
     setTour(next);
   }
@@ -368,47 +361,68 @@ function Console({ startGuide, initialView, onHome, onReview, onFailure }: { sta
   const draftChecks = commissionDrafts[homeId] ?? {};
   const changedChecks = Object.fromEntries(Object.entries(draftChecks).filter(([item, checked]) => checked !== !!home?.commissioning[item]));
   const transformerPicker = <label>Transformer for phase scenario<select value={transformer} disabled={busy || active || !transformers.length} onChange={e => setTransformer(e.target.value)}>{transformers.length ? transformers.map(item => <option key={item.id} value={item.id}>{item.label} · {item.id}</option>) : <option value="">Network unavailable</option>}</select></label>;
-  return <div className={`app-shell${collapsed ? ' nav-collapsed' : ''}`}>
+  return <div className="app-shell">
     <a className="skip-link" href="#main">Skip to content</a>
-    <aside className={`sidebar${menuOpen ? ' menu-open' : ''}`}><div className="sidebar-heading"><div className="console-brand"><BrownInBrand /></div>
-      <button className="nav-toggle" onClick={toggleSidebar} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'} aria-expanded={!collapsed} title={collapsed ? 'Expand navigation' : 'Collapse navigation'}>{collapsed ? '›' : '‹'}</button>
-      <button className="mobile-menu-toggle" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen} aria-controls="main-navigation">{menuOpen ? '×' : '☰'}</button></div>
+    <aside className={`sidebar${menuOpen ? ' menu-open' : ''}`}>
+      <div className="sidebar-heading">
+        <button className="sidebar-brand" onClick={onHome} aria-label="BrownIn overview"><BrownInBrand /></button>
+        <button className="mobile-menu-toggle" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? 'Close navigation' : 'Open navigation'}
+          aria-expanded={menuOpen} aria-controls="main-navigation"><Icon name={menuOpen ? 'close' : 'menu'} /></button>
+      </div>
       <nav id="main-navigation" aria-label="Main navigation">
-        {views.map(v => <div className="nav-branch" key={v}>
-          <div className="nav-page-row">
-            <button data-view={v} aria-label={v} title={v} aria-current={view === v ? 'page' : undefined} className={view === v ? 'active' : ''} onClick={() => {
-              setMenuOpen(false);
-              if (tour !== null && tourTarget === `[data-view="${v}"]`) go(tour + 1);
-              else { setView(v); setSectionsOpen(true); setTour(null); window.scrollTo(0, 0); }
-            }}><span className="nav-icon" aria-hidden="true">{viewIcons[v]}</span><span className="nav-label">{v}</span></button>
-            {view === v && <button className="branch-toggle" aria-label={`${sectionsOpen ? 'Hide' : 'Show'} ${v} sections`} aria-controls="page-sections" aria-expanded={sectionsOpen} onClick={() => setSectionsOpen(!sectionsOpen)}><span aria-hidden="true">{sectionsOpen ? '⌄' : '›'}</span></button>}
-          </div>
-          {view === v && <ul id="page-sections" className="sidebar-branches" hidden={!sectionsOpen}>
-            {data && pageSections[v].map(([id, label, available]) => available && <li key={id}>
-              <button onClick={() => { setTour(null); setMenuOpen(false); setSectionJump(id); }}>{label}</button>
-            </li>)}
-          </ul>}
-        </div>)}
-        <button className="sidebar-home" onClick={onHome} title="Back to introduction"><span className="nav-icon" aria-hidden="true">←</span><span className="nav-label">Project overview</span></button>
-        <button className="sidebar-walkthrough" aria-label="Walkthroughs" title="Walkthroughs" aria-expanded={walkthroughsOpen} aria-controls="walkthrough-links" onClick={() => {
-          if (collapsed && !window.matchMedia('(max-width: 850px)').matches) toggleSidebar();
-          setWalkthroughsOpen(!walkthroughsOpen);
-        }}><span className="nav-icon" aria-hidden="true">↗</span><span className="nav-label">Walkthroughs</span><span className="branch-indicator" aria-hidden="true">{walkthroughsOpen ? '⌄' : '›'}</span></button>
-        <ul id="walkthrough-links" className="sidebar-branches" hidden={!walkthroughsOpen}>
-          <li><button disabled={!data || busy} onClick={() => { setMenuOpen(false); setWalkthroughsOpen(false); go(0); }}>Full walkthrough</button></li>
-          <li><button onClick={onReview}>Quick walkthrough</button></li>
-          <li><button onClick={onFailure}>Failure walkthrough</button></li>
-        </ul>
+        <div className="sidebar-workspace">
+          {views.map(v => {
+            const selectedView = view === v;
+            const expanded = selectedView && sectionsOpen;
+            return <div className="nav-branch" key={v}>
+              <div className="nav-page-row" data-current={selectedView}>
+                <button data-view={v} aria-label={v} aria-current={selectedView ? 'page' : undefined} onClick={() => {
+                  setMenuOpen(false);
+                  if (tour !== null && tourTarget === `[data-view="${v}"]`) go(tour + 1);
+                  else {
+                    setView(v);
+                    setSectionsOpen(true);
+                    setActiveSection(null);
+                    setTour(null);
+                    window.scrollTo(0, 0);
+                  }
+                }}><Icon name={viewIcons[v]} /><span>{v}</span></button>
+                {selectedView && <button className="branch-toggle" aria-label={`${expanded ? 'Hide' : 'Show'} ${v} sections`}
+                  aria-controls="page-sections" aria-expanded={expanded} onClick={() => setSectionsOpen(!expanded)}><Icon name="chevron" /></button>}
+              </div>
+              {selectedView && <ul id="page-sections" className="sidebar-branches" hidden={!expanded}>
+                {data && pageSections[v].filter(([, , available]) => available).map(([id, label]) => <li key={id}>
+                  <button aria-current={activeSection === id ? 'location' : undefined} onClick={() => {
+                    setTour(null);
+                    setMenuOpen(false);
+                    setActiveSection(id);
+                    setSectionJump(id);
+                  }}>{label}</button>
+                </li>)}
+              </ul>}
+            </div>;
+          })}
+        </div>
+        <div className="sidebar-guides">
+          <button className="sidebar-walkthrough nav-disclosure" aria-expanded={walkthroughsOpen} aria-controls="walkthrough-links"
+            onClick={() => setWalkthroughsOpen(!walkthroughsOpen)}><Icon name="guide" /><span>Walkthroughs</span><Icon name="chevron" className="disclosure-icon" /></button>
+          <ul id="walkthrough-links" className="sidebar-branches" hidden={!walkthroughsOpen}>
+            <li><button disabled={!data || busy} onClick={() => { setMenuOpen(false); setWalkthroughsOpen(false); go(0); }}>Full walkthrough</button></li>
+            <li><button onClick={onReview}>Quick walkthrough</button></li>
+            <li><button onClick={onFailure}>Failure walkthrough</button></li>
+          </ul>
+          <button className="sidebar-home" onClick={onHome}><Icon name="left" />Project overview</button>
+        </div>
       </nav>
-      <p className="operator">Simulation workspace<br />Synthetic data · Emulated devices</p>
+      <p className="operator"><span className="workspace-indicator" aria-hidden="true" /> Simulation workspace<br />Synthetic data · Emulated devices</p>
     </aside>
     <main className="workspace" id="main"><header className="page-header"><div><p className="workspace-path">Simulation workspace <span aria-hidden="true">/</span> {view}</p><h1>{view}</h1></div><div className="header-controls">{f?.simulated_time && <span className="sim-clock">Simulated time<br /><b>{new Date(f.simulated_time).toLocaleString('en-IN', {timeZone:'Asia/Kolkata', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hour12:false})} IST</b></span>}<label>Feeder<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}>{data?.feeders?.length ? data.feeders.map((x: Data) => <option key={x.id}>{x.id}</option>) : <option>{selected}</option>}</select></label><span className={`live${connected === false ? ' offline' : ''}`}>{loading || connected === null ? 'Connecting…' : connected ? 'API connected' : 'Connection issue'}</span></div></header>
       {data?.publicReadOnly && <div className="message" role="status"><b>Public read-only sample.</b> Event controls and saved changes are disabled for all visitors. Run BrownIn locally for the interactive walkthrough. Charts and read-only comparisons use simulated data.</div>}
       {data?.isolatedDemo && !expired && <div className="session-strip"><span><strong>Private demo</strong> · Expires after one hour of inactivity</span><button className="product-link" onClick={restartDemo}>Start a fresh demo</button></div>}
       {error && <div className="message error" role="alert">{error} {expired ? <button disabled={loading || busy} onClick={() => { clearDemoSession(); setLoading(true); void load(); }}>Start a fresh demo</button> : <button disabled={busy} onClick={() => void load()}>Retry connection</button>}</div>}
       {notice?.view === view && <div className="message confirmation" role="status">
-        <span aria-hidden="true">✓</span>{notice.text}
-        <button aria-label="Dismiss confirmation" onClick={() => setNotice(null)}>×</button>
+        <Icon name="check" />{notice.text}
+        <button aria-label="Dismiss confirmation" onClick={() => setNotice(null)}><Icon name="close" /></button>
       </div>}
       {loading && <p role="status">Loading feeder, household and event records…</p>}
       {!loading && !data && !expired && <section className="panel block"><h2>Controller unavailable</h2><p>Start the API to load the feeder. Use Retry connection above.</p></section>}
@@ -464,7 +478,7 @@ function Console({ startGuide, initialView, onHome, onReview, onFailure }: { sta
             <p>{state.command_summary.ever_reported_open} devices reported open at least once; {state.command_summary.no_ack} commands received no acknowledgement. Released devices are not counted as currently open. The power figures above use simulated household loads.</p></section>}
           {state?.delivery?.interval_kw?.length > 0 && <UtilityResponse key={`utility-response-${eventId}`} eventId={eventId} phase={state.target_phase} intervalCount={state.delivery.interval_kw.length} />}
           {state?.delivery && !state.target_phase && <Alternatives delivery={state.delivery} target={state.deficit_kw} rebound={state.rebound} />}
-          {!state?.target_phase && <section className="beneficiary"><h2>{number(active ? state.active_homes : proposal?.recruited_homes ?? 0, 0)} homes {active ? 'participating now' : 'proposed'} <span aria-hidden="true">→</span> {number(active ? state.unbacked_neighbours_protected : proposal?.unbacked_neighbours_protected ?? 0, 0)} modelled homes that could benefit</h2><p>[SIM] The model assumes non-enrolled homes lack backup. Income, actual avoided outages and real-world costs have not been measured.</p></section>}
+          {!state?.target_phase && <section className="beneficiary"><h2>{number(active ? state.active_homes : proposal?.recruited_homes ?? 0, 0)} homes {active ? 'participating now' : 'proposed'} <Icon name="right" /> {number(active ? state.unbacked_neighbours_protected : proposal?.unbacked_neighbours_protected ?? 0, 0)} modelled homes that could benefit</h2><p>[SIM] The model assumes non-enrolled homes lack backup. Income, actual avoided outages and real-world costs have not been measured.</p></section>}
           {state && ['closed', 'aborted'].includes(state.status) && <section id="event-summary" tabIndex={-1} data-tour="summary" className="panel block"><h2>Event summary [SIM]</h2><p>{state.status === 'aborted' ? 'The event was stopped.' : 'The event has finished.'} The forecast {state.target_phase ? `phase ${state.target_phase}` : "feeder"} shortage was {number(state.deficit_kw)} kW. The highest recorded {state.target_phase ? "estimated phase reduction" : "confirmed reduction"} was {number(peakRelief)} kW. This snapshot does not establish coverage throughout the event.</p><p>Open Audit &amp; Limits for the timeline, early releases and receipts.</p></section>}
           <div className="analysis-grid">
             {!state?.target_phase && <section id="forecast" tabIndex={-1} className="panel forecast-panel"><h2>Load, supply & confirmed relief [SIM]</h2><p>{state?.series?.length ? 'Live controller steps, including staggered reconnection' : 'Seeded twin forecast · create an event to see closed-loop steps'}</p><LoadChart points={points} /></section>}

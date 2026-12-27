@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './Walkthrough.css';
@@ -138,7 +139,7 @@ export function Walkthrough({ index, hint, action, busy, move, exit }: Props) {
   }, [exit]);
   const content = <aside className={`tour-card${inline && hasTarget ? ' tour-card-inline' : ''}`} ref={card} tabIndex={-1} role="region" aria-label="Site walkthrough" style={inline && hasTarget ? undefined : position}>
     <small>{view} · {index + 1} of {stops.length}</small>
-    <button className="tour-exit" onClick={exit} aria-label="Exit walkthrough">×</button>
+    <button className="tour-exit" onClick={exit} aria-label="Exit walkthrough"><Icon name="close" /></button>
     <h2>{title}</h2><p>{description}</p>{!hasTarget && !hint && <p role="status">Complete the event to see this section, or continue.</p>}{hint && <p role="status">{hint}</p>}
     <div><button disabled={!index || busy} onClick={() => move(-1)}>Back</button>
       <button disabled={busy} onClick={() => move(1)}>{index === stops.length - 1 ? 'Finish walkthrough' : action && !hint ? 'Skip step' : 'Next'}</button></div>

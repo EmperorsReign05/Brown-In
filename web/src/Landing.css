@@ -84,3 +84,16 @@
   .headline-table { font-size: 11px; }
   .headline-table th, .headline-table td { padding-inline: 3px; }
 }
+
+.landing-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+.landing-actions .landing-start { gap: 10px; padding: 10px 16px; }
+.landing-actions a.landing-start {
+  color: white; background: var(--green); border: 1px solid var(--green);
+  border-radius: 8px; font-weight: 700; text-decoration: none;
+  transition: background .18s ease-out;
+}
+.landing-actions a.landing-start:hover { background: #0b4c36; }
+.landing-workspace { scroll-margin-top: 18px; }
+.landing-route-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 8px; background: #e6f2e9; color: #1d674e; margin-bottom: 14px; }
+.landing-routes button { display: inline-flex; align-items: center; gap: 8px; }
+.landing-routes button .icon { width: 16px; height: 16px; }

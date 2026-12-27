@@ -1,3 +1,4 @@
+import { Icon } from './Icon';
 import { useEffect, useRef, useState } from 'react';
 import './ReviewerTour.css';
 
@@ -111,7 +112,7 @@ export function FailureWalkthrough({apiBase, finish}: Props) {
   }
 
   return <main className="review-page">
-    <header><button onClick={finish}>← Project overview</button></header>
+    <header><button onClick={finish}><Icon name="left" /> Project overview</button></header>
     <section>
       <small>F-12 · ISOLATED SIMULATION</small>
       <h1 ref={title} tabIndex={-1}>Failure walkthrough</h1>
