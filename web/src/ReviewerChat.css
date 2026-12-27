@@ -34,3 +34,12 @@
   }
   .reviewer-chat .vdk-edge-mode-bubble.vdk-edge-open .vdk-edge-launcher { display: none; }
 }
+
+.reviewer-chat .vdk-edge-welcome-agent-name { font-size: 25px; }
+.reviewer-chat .vdk-edge-welcome-message { font-size: 17px; line-height: 1.45; }
+.reviewer-chat .vdk-edge-starter,
+.reviewer-chat .vdk-edge-row .vdk-edge-md,
+.reviewer-chat .vdk-edge-bubble { font-size: 14px; }
+@media (min-width: 601px) {
+  .reviewer-chat .vdk-edge-input { font-size: 15px; }
+}
