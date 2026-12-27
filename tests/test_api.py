@@ -101,6 +101,18 @@ def test_multi_day_stress():
     assert all(d['household_blackouts']==0 and d['min_soc']>=.3 for d in a['days'])
 
 
+def test_commissioning_batch_saves_valid_checks_together(client):
+    path = '/homes/H-0001/commissioning'
+    checks = {'consent': True, 'isolation': True, 'relay_test': False}
+    saved = client.post(path, json={'checks': checks})
+    assert saved.status_code == 200
+    assert saved.json() == {'checks': checks}
+
+    invalid = client.post(path, json={'checks': {'consent': False, 'unknown': True}})
+    assert invalid.status_code == 422
+    assert client.get('/homes').json()['homes'][0]['commissioning'] == checks
+
+
 def test_reserve_release_and_wave_limit(client,proposed):
     client.post(f'/events/{proposed}/approve')
     with ledger.connect() as con:

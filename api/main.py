@@ -150,9 +150,14 @@ class Fault(BaseModel):
     type:Literal['gateway_loss','stale_telemetry','medical_override','missing_soc','consent_loss','medical_change','invalid_capacity']
     count:int=Field(default=15,ge=1,le=500)
     home_id:str|None=None
+CommissionItem = Literal['consent','isolation','relay_test','battery_check','signoff']
+
 class Commission(BaseModel):
-    item:Literal['consent','isolation','relay_test','battery_check','signoff']
+    item:CommissionItem
     checked:bool
+
+class CommissionBatch(BaseModel):
+    checks:dict[CommissionItem, bool] = Field(min_length=1)
 
 def home_key(hid):
     try: return int(str(hid).removeprefix('H-'))
@@ -563,12 +568,16 @@ def skip(hid:str, idempotency_key:str|None=Header(default=None,max_length=128)):
         return evidence_replay.once(con, f'home/{key}/skip', idempotency_key, run)
 
 @app.post('/homes/{hid}/commissioning',dependencies=[Depends(read_only_token)])
-def commissioning(hid:str,payload:Commission):
+def commissioning(hid:str,payload:Commission | CommissionBatch):
+    checks = payload.checks if isinstance(payload, CommissionBatch) else {payload.item: payload.checked}
     with transaction() as con:
         key=home_key(hid)
         if not con.execute('SELECT 1 FROM home WHERE id=?',(key,)).fetchone(): raise HTTPException(404,'Unknown home')
-        con.execute('INSERT INTO commissioning VALUES(?,?,?) ON CONFLICT(home_id,item) DO UPDATE SET checked=excluded.checked',(key,payload.item,payload.checked))
-        return payload.model_dump()
+        con.executemany(
+            'INSERT INTO commissioning VALUES(?,?,?) ON CONFLICT(home_id,item) DO UPDATE SET checked=excluded.checked',
+            [(key, item, checked) for item, checked in checks.items()],
+        )
+    return payload.model_dump()
 
 @app.get('/faults')
 def faults():
