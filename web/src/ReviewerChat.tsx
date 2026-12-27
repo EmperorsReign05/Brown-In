@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Icon } from './Icon';
 import './ReviewerChat.css';
 
 const baseUrl = 'https://vdk-viber-runtime-prod.bot.botpress.host';
@@ -36,6 +37,7 @@ function loadWebchat() {
 
 export function ReviewerChat() {
   const host = useRef<HTMLDivElement>(null);
+  const [dismissed, setDismissed] = useState(false);
   useEffect(() => {
     const target = host.current!;
     const controller = new AbortController();
@@ -65,5 +67,15 @@ export function ReviewerChat() {
       chat?.destroy();
     };
   }, []);
-  return <div className="reviewer-chat" ref={host} />;
+  return <div className="reviewer-chat">
+    <div ref={host} onClickCapture={event => {
+      if ((event.target as Element).closest('.vdk-edge-launcher')) setDismissed(true);
+    }} />
+    {!dismissed && <div className="chat-invitation">
+      <button onClick={() => host.current?.querySelector<HTMLButtonElement>('.vdk-edge-launcher')?.click()}>
+        Questions? Ask BrownIn Assistant
+      </button>
+      <button aria-label="Dismiss chat invitation" onClick={() => setDismissed(true)}><Icon name="close" /></button>
+    </div>}
+  </div>;
 }

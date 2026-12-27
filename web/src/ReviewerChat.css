@@ -1,4 +1,40 @@
 .reviewer-chat { position: fixed; inset: 0; pointer-events: none; z-index: 2147480000; }
+.chat-invitation {
+  display: none;
+  position: fixed;
+  right: 76px;
+  bottom: 20px;
+  align-items: center;
+  pointer-events: auto;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 4px 18px #123e3520;
+}
+.landing ~ .reviewer-chat:has(.vdk-edge-launcher):not(:has(.vdk-edge-open)) .chat-invitation {
+  display: flex;
+}
+.chat-invitation::after {
+  content: '';
+  position: absolute;
+  right: -6px;
+  width: 10px;
+  height: 10px;
+  background: white;
+  border-top: 1px solid var(--line);
+  border-right: 1px solid var(--line);
+  transform: rotate(45deg);
+}
+.chat-invitation button {
+  background: transparent;
+  border: 0;
+  padding: 0 0 0 12px;
+  height: 40px;
+  font-size: 13px;
+  box-shadow: none;
+}
+.chat-invitation button:last-child { padding: 0 10px; color: var(--muted); }
+.chat-invitation .icon { width: 16px; height: 16px; }
 .reviewer-chat .vdk-edge-mode-bubble {
   position: static;
   display: block;
