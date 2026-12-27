@@ -1,27 +1,8 @@
 import { useEffect, useState } from 'react';
 import './Landing.css';
+import { ProductHeader } from './ProductHeader';
 
 type Props = { openConsole: () => void; startTour: () => void; startReview: () => void; startFailure: () => void; openEvidence: () => void };
-
-function Mark() { return <span className="landing-mark" aria-hidden="true"><i/><i/><i/><i/></span>; }
-function NetworkArt() {
-  return <div className="hero-visual" aria-label="Illustration of a neighbourhood connected to a shared electricity feeder">
-    <div className="visual-top"><span><i/> NEIGHBOURHOOD NETWORK</span><span>SIMULATED VIEW</span></div>
-    <svg viewBox="0 0 650 395" role="img" aria-label="Households and batteries connected to a local feeder">
-      <defs><pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M 28 0 L 0 0 0 28" fill="none" stroke="#dbe9df" strokeWidth="1"/></pattern></defs>
-      <rect width="650" height="395" fill="url(#grid)"/>
-      <path d="M 80 205 H 560 M 160 205 V 139 M 325 205 V 139 M 490 205 V 139 M 215 205 V 281 M 435 205 V 281" fill="none" stroke="#b7d0bf" strokeWidth="3" strokeDasharray="5 6"/>
-      <path d="M 160 205 H 490" fill="none" stroke="#329b6d" strokeWidth="4" strokeLinecap="round"/>
-      {[160,325,490].map(x=><g key={x} transform={`translate(${x-48} 55)`}><rect width="96" height="84" rx="15" fill="#fff" stroke="#d7e8dd"/><path d="M25 43 L48 24 L71 43 M31 40 V62 H65 V40 M44 62 V49 H53 V62" fill="none" stroke="#175e46" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/><circle cx="77" cy="16" r="5" fill="#75c78f"/></g>)}
-      <g transform="translate(165 281)"><rect width="100" height="66" rx="14" fill="#fff" stroke="#d7e8dd"/><rect x="25" y="19" width="43" height="28" rx="4" fill="#e8f4eb" stroke="#175e46" strokeWidth="2"/><path d="M68 28h5v10h-5 M36 25v16 M43 25v16 M50 25v16" stroke="#175e46" strokeWidth="2"/><circle cx="82" cy="15" r="5" fill="#e8b343"/></g>
-      <g transform="translate(385 281)"><rect width="100" height="66" rx="14" fill="#fff" stroke="#d7e8dd"/><path d="M31 45h39M37 45V25h27v20M42 30h6m5 0h6m-17 6h6m5 0h6" fill="none" stroke="#175e46" strokeWidth="2.5" strokeLinecap="round"/><circle cx="82" cy="15" r="5" fill="#75c78f"/></g>
-      {[160,325,490].map(x=><circle key={x} cx={x} cy="205" r="7" fill="#fff" stroke="#278c60" strokeWidth="3"/>)}
-      <circle cx="80" cy="205" r="12" fill="#0e5d45"/><path d="M76 205h8M80 201v8" stroke="white" strokeWidth="2"/>
-      <circle cx="560" cy="205" r="12" fill="#0e5d45"/><path d="M555 205h10" stroke="white" strokeWidth="2"/>
-    </svg>
-    <div className="visual-note"><span className="visual-note-icon">↗</span><div><strong>Small actions, shared relief.</strong><span>Explore how local flexibility could support a feeder.</span></div><span className="visual-sim">[SIM]</span></div>
-  </div>;
-}
 
 type EvidenceRow = { scenario: string; policy: string; mean_second_gap_kwh: number; failed_to_cover: number; runs: number; mean_reserve_violations: number; mean_deadline_misses: number; peak: number | null; limit: number };
 function EvidencePreview({openEvidence}: {openEvidence: () => void}) {
@@ -48,10 +29,10 @@ function EvidencePreview({openEvidence}: {openEvidence: () => void}) {
   }, []);
   return <section className="landing-evidence" aria-labelledby="evidence-heading">
     <div className="evidence-intro">
-      <span className="section-kicker">SIMULATED FEEDER · 5 SEEDS</span>
-      <h2 id="evidence-heading">Can homes help twice <em>without overloading the line?</em></h2>
+      <span className="surface-label">Simulated evidence · 5 seeds</span>
+      <h2 id="evidence-heading">What happens when batteries recharge?</h2>
       <p>Homes use their batteries for an hour, recharge for an hour, then face a second shortage. Compare the remaining gap and the cost of slower recovery. BrownIn limits charging to spare capacity, which can delay recovery.</p>
-      <button className="landing-secondary" onClick={openEvidence}>Explore the full comparison →</button>
+      <button className="product-link" onClick={openEvidence}>Explore the full comparison →</button>
     </div>
     <div className="evidence-result">
       {rows ? <>
@@ -74,16 +55,49 @@ function EvidencePreview({openEvidence}: {openEvidence: () => void}) {
   </section>;
 }
 
-export function Landing({openConsole,startTour,startReview,startFailure,openEvidence}: Props) {
- return <div className="landing">
-  <header className="landing-header"><a href="#top" className="landing-brand" aria-label="BrownIn home"><Mark/><span>BrownIn</span></a><nav aria-label="Page navigation"><a href="#how-it-works">How it works</a><a href="#explore">The simulation</a><a href="#feasibility">Feasibility</a></nav><button className="landing-nav-cta" onClick={openConsole}>Open console <span>↗</span></button></header>
-  <main id="top"><section className="landing-hero"><div className="hero-copy"><div className="landing-eyebrow"><span/> A NEIGHBOURHOOD ENERGY SIMULATION</div><h1>Can home batteries <em>help the neighbourhood?</em></h1><p>When a local power line is under pressure, willing homes briefly run some appliances on their own batteries. BrownIn checks who can help and when it is safer to recharge.</p><div className="landing-actions"><button className="landing-primary" onClick={startReview}>Quick walkthrough <span>↗</span></button><button className="landing-secondary" onClick={startTour}>Full walkthrough <span>→</span></button></div><div className="hero-footnote"><span>✳</span> A decision-support prototype · Synthetic data, simulated devices</div></div><NetworkArt/></section>
-  <EvidencePreview openEvidence={openEvidence}/>
-  <section id="how-it-works" className="landing-process"><div className="section-heading"><div><span className="section-kicker">A SIMPLE FLOW</span><h2>From local pressure<br/>to a considered response.</h2></div><p>Follow the energy and decisions through a simulated event.</p></div><div className="process-grid"><article><span className="step-index">01 / IDENTIFY</span><div className="step-symbol">⌁</div><h3>Find the shortfall</h3><p>Explore a feeder or transformer phase where demand is expected to exceed available supply.</p></article><article><span className="step-index">02 / COORDINATE</span><div className="step-symbol">⌂</div><h3>Check willing homes</h3><p>Estimate which participating homes have enough battery reserve to support their backed appliances.</p></article><article><span className="step-index">03 / RECOVER</span><div className="step-symbol">↻</div><h3>Recharge thoughtfully</h3><p>Compare ways to refill batteries while considering network pressure and assumed solar-surplus windows.</p></article></div></section>
-  <section className="landing-architecture" aria-labelledby="architecture-heading"><div className="architecture-intro"><span className="section-kicker">HOW THE SYSTEM WOULD WORK</span><h2 id="architecture-heading">Two flows.<br/><em>One local decision.</em></h2><p>BrownIn explores a utility-approved arrangement. These flows describe the proposed concept, not a connected installation.</p></div><div className="flow-list"><article><span className="flow-label">ENERGY</span><h3>Grid → home → appliances</h3><p>Normally the feeder supplies the home. During a simulated event, the home’s inverter supplies its own backed appliances. Later, the battery recharges from the grid. BrownIn does not model power exported from homes to the feeder.</p></article><article><span className="flow-label">INFORMATION &amp; DECISIONS</span><h3>Readings → plan → approval</h3><p>The proposed operator receives feeder and household information, checks consent and reserve, and presents a plan for utility approval. Device status and results would need independent verification; the current app uses synthetic readings and emulated devices.</p></article></div></section>
-  <section id="explore" className="landing-explore"><div className="explore-copy"><span className="section-kicker">INSIDE THE CONSOLE</span><h2>More than a good idea.<br/><em>A way to test it.</em></h2><p>See what a proposed response could deliver, what remains uncovered and how batteries recover afterwards.</p><button className="landing-primary" onClick={startTour}>Take the walkthrough <span>↗</span></button><button className="landing-secondary" onClick={startFailure}>Failure walkthrough <span>→</span></button></div><div className="explore-list"><div><span>01</span><div><h3>Operations</h3><p>Plan an event and follow simulated relief.</p></div><b>↗</b></div><div><span>02</span><div><h3>Households</h3><p>Explore reserve, participation and choice.</p></div><b>↗</b></div><div><span>03</span><div><h3>Audit & evidence</h3><p>Review assumptions, results and replay.</p></div><b>↗</b></div></div></section>
-  <section id="feasibility" className="landing-feasibility" aria-labelledby="feasibility-heading"><div><span className="section-kicker">AFFORDABILITY &amp; READINESS</span><h2 id="feasibility-heading">The battery must<br/><em>be paid back, too.</em></h2><p>Using backup earlier shifts energy; it does not create free electricity. The utility, operator and household would need a fair agreement that covers losses, battery wear and participation.</p><button className="landing-secondary" onClick={openEvidence}>Explore costs and readiness <span>→</span></button></div><div className="affordability-card"><div className="affordability-head"><span>ILLUSTRATIVE EXAMPLE</span><span>NOT A TARIFF</span></div><div className="affordability-row"><span>Battery energy delivered to appliances</span><strong>30 kWh</strong></div><div className="affordability-row"><span>Grid energy to restore the battery</span><strong>{(30 / (.85 * .9)).toFixed(2)} kWh</strong></div><div className="affordability-row"><span>Extra energy compared with direct grid supply</span><strong>{(30 / (.85 * .9) - 30).toFixed(2)} kWh</strong></div><p>Assumes 85% discharge and 90% recharge efficiency. At an assumed ₹8 per delivered kWh, a credit would be ₹{(30 * 8).toFixed(0)}—a transfer, not a measured benefit. Installation, battery wear and other costs are extra. Actual tariffs and savings are unverified.</p></div></section>
-  <section id="trust" className="landing-trust"><span className="trust-icon">✳</span><div><span className="section-kicker">BUILT WITH CARE</span><h2>A simulation, with its limits in view.</h2><p>BrownIn uses synthetic households and emulated devices. Its estimates are not measured grid relief. Real-world operation would require utility approval, verified equipment, independent measurements and physical safety testing.</p></div><button onClick={openEvidence}>Explore the evidence <span>→</span></button></section>
-  </main><footer className="landing-footer"><a href="#top" className="landing-brand"><Mark/><span>BrownIn</span></a><p>Exploring a more resilient neighbourhood grid.</p><span>SIMULATION · NO PHYSICAL DEVICES CONNECTED</span></footer>
- </div>;
+export function Landing({openConsole, startTour, startReview, startFailure, openEvidence}: Props) {
+  return <div className="landing">
+    <ProductHeader home={() => window.scrollTo(0, 0)} current="Overview">
+      <button className="product-link" onClick={openConsole}>Operations console <span aria-hidden="true">↗</span></button>
+    </ProductHeader>
+    <main>
+      <section className="landing-hero">
+        <div>
+          <span className="surface-label">Distribution grid simulation</span>
+          <h1>Use home batteries to ease local power shortages.</h1>
+          <p>When a neighbourhood line is short of power, willing homes can briefly run some appliances on their own batteries. BrownIn helps an operator decide whether enough homes can help and when they can recharge.</p>
+          <button className="primary landing-start" onClick={startReview}>Start Quick walkthrough <span aria-hidden="true">→</span></button>
+          <p className="landing-session-note">About five minutes · Your own temporary simulation</p>
+        </div>
+        <aside className="scenario-preview" aria-labelledby="featured-scenario">
+          <div className="scenario-preview-header"><span>Walkthrough scenario</span><span className="surface-label">Simulated</span></div>
+          <div className="scenario-preview-body">
+            <h2 id="featured-scenario">A shortage on Feeder F-12</h2>
+            <dl>
+              <div><dt>Reduction needed</dt><dd>11.6 <small>kW</small></dd></div>
+              <div><dt>Where it’s needed</dt><dd>Phase A</dd></div>
+            </dl>
+            <ol>
+              <li><strong>Assess</strong><span>See whether eligible homes can cover the shortage.</span></li>
+              <li><strong>Run</strong><span>Try a smaller event and see what happens when a device drops out.</span></li>
+              <li><strong>Review</strong><span>Compare recharge and see when the service could pay for itself.</span></li>
+            </ol>
+          </div>
+        </aside>
+      </section>
+      <section className="landing-workspace" aria-labelledby="workspace-routes">
+        <h2 id="workspace-routes">Explore the simulator</h2>
+        <div className="landing-routes">
+          <article><h3>Operations console</h3><p>Choose a feeder, plan an event and track delivery and recovery.</p><button onClick={openConsole}>Open Operations <span aria-hidden="true">→</span></button></article>
+          <article><h3>Full walkthrough</h3><p>Follow in-console guidance through Operations, Households, Field Work and Audit.</p><button onClick={startTour}>Start full walkthrough <span aria-hidden="true">→</span></button></article>
+          <article><h3>Failure walkthrough</h3><p>See how the simulation responds to device loss, stale readings and withdrawn consent.</p><button onClick={startFailure}>Explore failure cases <span aria-hidden="true">→</span></button></article>
+        </div>
+      </section>
+      <EvidencePreview openEvidence={openEvidence}/>
+    </main>
+    <footer className="landing-footer">
+      <p>BrownIn uses synthetic households and emulated devices. Utility approval, verified equipment and independent field testing are required before deployment.</p>
+      <button className="product-link" onClick={openEvidence}>Audit &amp; Limits <span aria-hidden="true">↗</span></button>
+    </footer>
+  </div>;
 }

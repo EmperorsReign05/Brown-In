@@ -4,6 +4,8 @@ import './App.css';
 import { FailureWalkthrough } from './FailureWalkthrough';
 import { ReviewerTour } from './ReviewerTour';
 import { Landing } from './Landing';
+import { BrownInBrand } from './ProductHeader';
+import './Product.css';
 import { stops, Walkthrough } from './Walkthrough';
 
 const API = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000';
@@ -102,15 +104,44 @@ async function api(path: string, body?: Data, token?: string) {
   return result;
 }
 
-export default function App() {
-  const [entry, setEntry] = useState<'landing' | 'console' | 'tour' | 'review' | 'failure' | 'audit'>('landing');
-  if (entry === 'failure') return <FailureWalkthrough apiBase={API} finish={() => setEntry('landing')} />;
-  if (entry === 'review') return <ReviewerTour apiBase={API} finish={() => setEntry('landing')} fullTour={() => setEntry('tour')} />;
-  if (entry === 'landing') return <Landing startFailure={() => setEntry('failure')} startReview={() => setEntry('review')} openConsole={() => setEntry('console')} startTour={() => setEntry('tour')} openEvidence={() => setEntry('audit')} />;
-  return <Console key={entry} startGuide={entry === 'tour'} initialView={entry === 'audit' ? 'Audit & Limits' : 'Operations'} onHome={() => { setEntry('landing'); window.scrollTo(0,0); }} />;
+const entries = ['landing', 'console', 'tour', 'review', 'failure', 'audit'] as const;
+type Entry = typeof entries[number];
+
+function currentEntry(): Entry {
+  const entry = new URLSearchParams(window.location.search).get('view');
+  return entries.find(value => value === entry) ?? 'landing';
 }
 
-function Console({ startGuide, initialView, onHome }: { startGuide: boolean; initialView: View; onHome: () => void }) {
+export default function App() {
+  const [entry, setEntry] = useState(currentEntry);
+  useEffect(() => {
+    const restore = () => setEntry(currentEntry());
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
+  useEffect(() => { window.scrollTo(0, 0); }, [entry]);
+
+  function navigate(next: Entry) {
+    if (next === entry) return;
+    const url = new URL(window.location.href);
+    url.hash = '';
+    if (next === 'landing') url.searchParams.delete('view');
+    else url.searchParams.set('view', next);
+    window.history.pushState(null, '', url);
+    setEntry(next);
+  }
+
+  const home = () => navigate('landing');
+  const openConsole = () => navigate('console');
+  const startTour = () => navigate('tour');
+  const startReview = () => navigate('review');
+  if (entry === 'failure') return <FailureWalkthrough apiBase={API} finish={home} />;
+  if (entry === 'review') return <ReviewerTour apiBase={API} finish={home} fullTour={startTour} openConsole={openConsole} />;
+  if (entry === 'landing') return <Landing startFailure={() => navigate('failure')} startReview={startReview} openConsole={openConsole} startTour={startTour} openEvidence={() => navigate('audit')} />;
+  return <Console key={entry} startGuide={entry === 'tour'} initialView={entry === 'audit' ? 'Audit & Limits' : 'Operations'} onHome={home} onReview={startReview} />;
+}
+
+function Console({ startGuide, initialView, onHome, onReview }: { startGuide: boolean; initialView: View; onHome: () => void; onReview: () => void }) {
   const [view, setView] = useState<View>(initialView);
   const [tour, setTour] = useState<number | null>(null);
   const [collapsed, setCollapsed] = useState(() => {
@@ -123,21 +154,8 @@ function Console({ startGuide, initialView, onHome }: { startGuide: boolean; ini
     setCollapsed(next);
     try { localStorage.setItem('brownin-nav-collapsed', next ? 'yes' : 'no'); } catch { /* Storage is optional. */ }
   }
-  const [welcome, setWelcome] = useState(() => {
-    if (startGuide || initialView === 'Audit & Limits') return false;
-    try { return sessionStorage.getItem('brownin-walkthrough-offered') !== 'yes'; }
-    catch { return true; }
-  });
   const [error, setError] = useState('');
   const expired = error === expiredSessionMessage;
-  const welcomeDialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    if (welcome && !expired) welcomeDialog.current?.showModal();
-  }, [welcome, expired]);
-  function dismissWelcome() {
-    try { sessionStorage.setItem('brownin-walkthrough-offered', 'yes'); } catch { /* Storage is optional. */ }
-    setWelcome(false);
-  }
   function go(next: number) {
     if (!stops[next]) { setTour(null); return; }
     if (stops[next][1].startsWith('[data-view=')) {
@@ -258,20 +276,22 @@ function Console({ startGuide, initialView, onHome }: { startGuide: boolean; ini
   const points = state?.series?.length ? state.series : f?.forecast || [];
   const visibleHomes = data?.homes.filter((h: Data) => (!filter || h.exclusion_reason === filter) && h.id.toLowerCase().includes(search.toLowerCase())) || [];
   const peakRelief = Math.max(0, ...(state?.series || []).map((point: Data) => state?.target_phase ? point.phase_estimate?.estimated_kw?.[state.target_phase] || 0 : point.confirmed_relief_kw || 0));
+  const transformerPicker = <label>Transformer for phase scenario<select value={transformer} disabled={busy || active || !transformers.length} onChange={e => setTransformer(e.target.value)}>{transformers.length ? transformers.map(item => <option key={item.id} value={item.id}>{item.label} · {item.id}</option>) : <option value="">Network unavailable</option>}</select></label>;
   return <div className={`app-shell${collapsed ? ' nav-collapsed' : ''}`}>
     <a className="skip-link" href="#main">Skip to content</a>
-    <aside className={`sidebar${menuOpen ? ' menu-open' : ''}`}><div className="sidebar-heading"><div className="brand"><span className="mark" aria-hidden="true"><i /><i /><i /><i /></span><span className="brand-name">BrownIn</span></div>
+    <aside className={`sidebar${menuOpen ? ' menu-open' : ''}`}><div className="sidebar-heading"><div className="console-brand"><BrownInBrand /></div>
       <button className="nav-toggle" onClick={toggleSidebar} aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'} aria-expanded={!collapsed} title={collapsed ? 'Expand navigation' : 'Collapse navigation'}>{collapsed ? '›' : '‹'}</button>
       <button className="mobile-menu-toggle" onClick={() => setMenuOpen(!menuOpen)} aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen} aria-controls="main-navigation">{menuOpen ? '×' : '☰'}</button></div>
-      <nav id="main-navigation" aria-label="Main navigation">{views.map(v => <button key={v} data-view={v} aria-label={v} title={v} aria-current={view === v ? 'page' : undefined} className={view === v ? 'active' : ''} onClick={() => { setMenuOpen(false); if (tour !== null && stops[tour][1] === `[data-view="${v}"]`) go(tour + 1); else { setView(v); setTour(null); } }}><span className="nav-icon" aria-hidden="true">{viewIcons[v]}</span><span className="nav-label">{v}</span></button>)}</nav>
+      <nav id="main-navigation" aria-label="Main navigation">{views.map(v => <button key={v} data-view={v} aria-label={v} title={v} aria-current={view === v ? 'page' : undefined} className={view === v ? 'active' : ''} onClick={() => { setMenuOpen(false); if (tour === null) window.scrollTo(0, 0); if (tour !== null && stops[tour][1] === `[data-view="${v}"]`) go(tour + 1); else { setView(v); setTour(null); } }}><span className="nav-icon" aria-hidden="true">{viewIcons[v]}</span><span className="nav-label">{v}</span></button>)}</nav>
       <button className="sidebar-home" onClick={onHome} title="Back to introduction"><span className="nav-icon" aria-hidden="true">←</span><span className="nav-label">Project overview</span></button>
-      <button className="sidebar-walkthrough" aria-label="Site walkthrough" title="Site walkthrough" disabled={!data || busy} onClick={() => { setMenuOpen(false); go(0); }}><span className="nav-icon" aria-hidden="true">↗</span><span className="nav-label">Site walkthrough</span></button>
-      <p className="operator">[SIM] Synthetic feeder lab<br />Seeded, local control room</p>
+      <button className="sidebar-home sidebar-review" onClick={onReview} title="Quick walkthrough"><span className="nav-icon" aria-hidden="true">▷</span><span className="nav-label">Quick walkthrough</span></button>
+      <button className="sidebar-walkthrough" aria-label="Full walkthrough" title="Full walkthrough" disabled={!data || busy} onClick={() => { setMenuOpen(false); go(0); }}><span className="nav-icon" aria-hidden="true">↗</span><span className="nav-label">Full walkthrough</span></button>
+      <p className="operator">Simulation workspace<br />Synthetic data · Emulated devices</p>
     </aside>
-    <main className="workspace" id="main"><header className="page-header"><div><h1>{view}</h1><p>Feeder {selected} · Synthetic data, emulated relays</p></div><div className="header-controls"><span className="simulation-badge">SIMULATION</span>{f?.simulated_time && <span className="sim-clock">Simulated time<br /><b>{new Date(f.simulated_time).toLocaleString('en-IN', {timeZone:'Asia/Kolkata', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hour12:false})} IST</b></span>}<label>Feeder<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}>{data?.feeders?.length ? data.feeders.map((x: Data) => <option key={x.id}>{x.id}</option>) : <option>{selected}</option>}</select></label><span className={`live${connected === false ? ' offline' : ''}`}>{loading || connected === null ? 'Connecting…' : connected ? 'API connected' : 'Connection issue'}</span></div></header>
+    <main className="workspace" id="main"><header className="page-header"><div><p className="workspace-path">Simulation workspace <span aria-hidden="true">/</span> {view}</p><h1>{view}</h1></div><div className="header-controls">{f?.simulated_time && <span className="sim-clock">Simulated time<br /><b>{new Date(f.simulated_time).toLocaleString('en-IN', {timeZone:'Asia/Kolkata', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hour12:false})} IST</b></span>}<label>Feeder<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}>{data?.feeders?.length ? data.feeders.map((x: Data) => <option key={x.id}>{x.id}</option>) : <option>{selected}</option>}</select></label><span className={`live${connected === false ? ' offline' : ''}`}>{loading || connected === null ? 'Connecting…' : connected ? 'API connected' : 'Connection issue'}</span></div></header>
       {data?.publicReadOnly && <div className="message" role="status"><b>Public read-only sample.</b> Event controls and saved changes are disabled for all visitors. Run BrownIn locally for the interactive walkthrough. Charts and read-only comparisons use simulated data.</div>}
-      {data?.isolatedDemo && !expired && <div className="message" role="status">[SIM] Your temporary demo is separate from other visitors. It expires after one hour of inactivity. <button onClick={restartDemo}>Start a fresh demo</button></div>}
-      {error && <div className="message error" role="alert">{error} {expired ? <button disabled={loading || busy} onClick={() => { clearDemoSession(); dismissWelcome(); setLoading(true); void load(); }}>Start a fresh demo</button> : <button disabled={busy} onClick={() => void load()}>Retry connection</button>}</div>}
+      {data?.isolatedDemo && !expired && <div className="session-strip"><span><strong>Private demo</strong> · Expires after one hour of inactivity</span><button className="product-link" onClick={restartDemo}>Start a fresh demo</button></div>}
+      {error && <div className="message error" role="alert">{error} {expired ? <button disabled={loading || busy} onClick={() => { clearDemoSession(); setLoading(true); void load(); }}>Start a fresh demo</button> : <button disabled={busy} onClick={() => void load()}>Retry connection</button>}</div>}
       {notice?.view === view && <div className="message confirmation" role="status">
         <span aria-hidden="true">✓</span>{notice.text}
         <button aria-label="Dismiss confirmation" onClick={() => setNotice(null)}>×</button>
@@ -280,35 +300,35 @@ function Console({ startGuide, initialView, onHome }: { startGuide: boolean; ini
       {!loading && !data && !expired && <section className="panel block"><h2>Controller unavailable</h2><p>Start the API to load the feeder. Use Retry connection above.</p></section>}
       {data && <>
         {view === 'Operations' && <>
-          <section className="summary-cards"><Metric label="Reduction needed" value={`${number(state?.deficit_kw ?? f.deficit_kw)} kW`} detail={state?.target_phase ? `Phase ${state.target_phase} shortage` : "Forecast shortage on the shared line"} /><Metric label="Safely available" value={`${number((state?.target_phase || state?.equipment_guard) ? proposal?.safely_eligible_kw : f.available_kw)} kW`} detail="Estimated from eligible homes" /><Metric label="Confirmed now" value={`${number(state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0)} kW`} detail={state?.target_phase ? "Estimated on target phase from simulated switches" : "Simulated homes currently on battery"} /><Metric label="Peak confirmed" value={`${number(peakRelief)} kW`} detail={state?.target_phase ? "Highest estimated phase reduction, not measured" : "Highest recorded event snapshot, not a duration guarantee"} /></section>
+          <section className="summary-cards ops-metrics" aria-label="Selected feeder metrics"><Metric label="Reduction needed" value={`${number(state?.deficit_kw ?? f.deficit_kw)} kW`} detail={state?.target_phase ? `Phase ${state.target_phase} shortage` : "Forecast shortage on the shared line"} /><Metric label="Safely available" value={`${number((state?.target_phase || state?.equipment_guard) ? proposal?.safely_eligible_kw : f.available_kw)} kW`} detail="Estimated from eligible homes" /><Metric label="Confirmed now" value={`${number(state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0)} kW`} detail={state?.target_phase ? "Estimated on target phase from simulated switches" : "Simulated homes currently on battery"} /><Metric label="Peak confirmed" value={`${number(peakRelief)} kW`} detail={state?.target_phase ? "Highest estimated phase reduction, not measured" : "Highest recorded event snapshot, not a duration guarantee"} /></section>
           <div className="ops-grid">
-            <section className="panel network-context" aria-label="Where this feeder fits">
-              <div><h2>Where this feeder fits</h2><p>Electricity reaches homes through a distribution network. BrownIn explores decisions on the selected feeder.</p></div>
-              <ol className="network-path" aria-label="Simplified electricity supply path"><li>Generation</li><li>Transmission</li><li>Substation</li><li className="network-current">Feeder {selected}</li><li>Transformers</li><li>Homes</li></ol>
-              <p className="network-note">[SIM] This is a simplified supply path. Each feeder has two synthetic transformers. You can choose a transformer and phase constraint when creating an event. The DISCOM operates the local network; coordination and approval depend on the real system.</p>
-            </section>
-            <PhaseScenario feederId={selected} transformerId={transformer} eventState={state} />
-            <section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} aria-pressed={x.id === selected} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW shortfall</small></span><span className="feeder-event" data-status={x.event_status}>{x.event_status ? x.event_status.replaceAll('_', ' ') : 'No event'}</span></button>)}</section>
-            <section className="panel event-controls"><h2>{eventId ? `Event ${eventId}` : 'Plan an event'}</h2><p className="event-status" data-status={state?.status}>{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Refuse unsafe dispatch' : 'Dispatch recommended'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible homes</p><p>{number(proposal.deficit_kw)} kW requested · {number(state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0)} kW {state?.target_phase ? "estimated on phase" : "confirmed now"} · {number(proposal.expected_relief_kw)} kW proposed</p></>}
+            <section className="panel event-controls"><h2>{eventId ? `Event ${eventId}` : 'Plan a response'}</h2><p className="event-status" data-status={state?.status}>{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Refuse unsafe dispatch' : 'Dispatch recommended'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible homes</p><p>{number(proposal.deficit_kw)} kW requested · {number(state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0)} kW {state?.target_phase ? "estimated on phase" : "confirmed now"} · {number(proposal.expected_relief_kw)} kW proposed</p></>}
               <div className="event-setup">
-              <label>Optional total active load cap (kW) <input type="number" min="0.01" max="10000" step="0.1" placeholder="No cap" value={eventCap} disabled={busy || active} onChange={e => setEventCap(e.target.value)} /></label><p>This assumed cap limits the combined backed load of homes on battery, including all phases. Leave blank for the original uncapped simulation. It is not a verified network operating limit.</p>
-              <label>Optional load cap per recruitment wave (kW)<input type="number" min="0.01" max="10000" step="0.1" placeholder="No cap" value={waveCap} disabled={busy || active} onChange={e => setWaveCap(e.target.value)} /></label><p>Limits the total backed load added in each simulated recruitment wave. The initial wave must cover the request within all selected caps. This is not a physical ramp-rate limit.</p>
-              <label>Transformer for phase scenario<select value={transformer} disabled={busy || active || !transformers.length} onChange={e => setTransformer(e.target.value)}>{transformers.length ? transformers.map(item => <option key={item.id} value={item.id}>{item.label} · {item.id}</option>) : <option value="">Network unavailable</option>}</select></label>
               <label>Constraint for next event <select disabled={busy || active} value={targetPhase} onChange={e => setTargetPhase(e.target.value)}><option value="">Feeder shortage</option><option value="A">Transformer phase A</option><option value="B">Transformer phase B</option><option value="C">Transformer phase C</option></select></label>
+              {targetPhase && transformerPicker}
               {targetPhase && <label>Assumed phase shortage (kW)<input type="number" min="0.01" max="10000" step="0.1" value={phaseShortage} onChange={e => setPhaseShortage(e.target.value)} disabled={busy || active} /></label>}
               <label>Scenario for next event <select disabled={busy || active} value={scenario} onChange={e => setScenario(e.target.value)}>
                 <option value="sunny">10:00 IST shortage, sunny recovery</option><option value="cloudy">10:00 IST shortage, cloudy recovery</option><option value="">Continue at feeder clock</option>
               </select></label>
-              <label className="equipment-guard-toggle"><input type="checkbox" checked={equipmentGuard} disabled={busy || active} onChange={e => { setEquipmentGuard(e.target.checked); if (!e.target.checked) setProfileModel(false); }} />Apply saved equipment checks [SIM]</label>
-              {equipmentGuard && <label className="equipment-guard-toggle"><input type="checkbox" checked={profileModel} disabled={busy || active} onChange={e => setProfileModel(e.target.checked)} />Use illustrative battery profiles [SIM]</label>}
-              {profileModel && <div className="capacity-assumptions"><label>Assumed age capacity factor<input type="number" min="0.01" max="1" step="0.05" value={ageFactor} disabled={busy || active} onChange={e => setAgeFactor(e.target.value)} /></label><label>Assumed temperature capacity factor<input type="number" min="0.01" max="1" step="0.05" value={temperatureFactor} disabled={busy || active} onChange={e => setTemperatureFactor(e.target.value)} /></label><p>Values from 0.01 to 1 apply to every selected profile. For example, 0.8 and 0.9 use 72% of stored capacity. These are scenario assumptions, not measured health or temperature.</p></div>}
-              {equipmentGuard && <p>Homes need a saved compatible inverter, known battery type and reserve preference. Assumptions are frozen when the event is created. {profileModel ? 'Discharge, recharge and power limits use illustrative profiles and each home’s stored modelled capacity adjusted by the event factors. Battery comparison settings do not change the event.' : 'The event uses common battery efficiencies.'} No device has been validated.</p>}
-              {targetPhase && <p>This user-set synthetic shortage targets {transformer}, phase {targetPhase}. Phase recharge uses assumed charger connections.</p>}
               </div>
+              <details className="event-advanced">
+                <summary>Advanced settings</summary>
+                <div className="event-setup">
+                  {!targetPhase && transformerPicker}
+                  <label>Optional total active load cap (kW) <input type="number" min="0.01" max="10000" step="0.1" placeholder="No cap" value={eventCap} disabled={busy || active} onChange={e => setEventCap(e.target.value)} /></label><p>This assumed cap limits the combined backed load of homes on battery, including all phases. Leave blank for the original uncapped simulation. It is not a verified network operating limit.</p>
+                  <label>Optional load cap per recruitment wave (kW)<input type="number" min="0.01" max="10000" step="0.1" placeholder="No cap" value={waveCap} disabled={busy || active} onChange={e => setWaveCap(e.target.value)} /></label><p>Limits the total backed load added in each simulated recruitment wave. The initial wave must cover the request within all selected caps. This is not a physical ramp-rate limit.</p>
+                  <label className="equipment-guard-toggle"><input type="checkbox" checked={equipmentGuard} disabled={busy || active} onChange={e => { setEquipmentGuard(e.target.checked); if (!e.target.checked) setProfileModel(false); }} />Apply saved equipment checks [SIM]</label>
+                  {equipmentGuard && <label className="equipment-guard-toggle"><input type="checkbox" checked={profileModel} disabled={busy || active} onChange={e => setProfileModel(e.target.checked)} />Use illustrative battery profiles [SIM]</label>}
+                  {profileModel && <div className="capacity-assumptions"><label>Assumed age capacity factor<input type="number" min="0.01" max="1" step="0.05" value={ageFactor} disabled={busy || active} onChange={e => setAgeFactor(e.target.value)} /></label><label>Assumed temperature capacity factor<input type="number" min="0.01" max="1" step="0.05" value={temperatureFactor} disabled={busy || active} onChange={e => setTemperatureFactor(e.target.value)} /></label><p>Values from 0.01 to 1 apply to every selected profile. For example, 0.8 and 0.9 use 72% of stored capacity. These are scenario assumptions, not measured health or temperature.</p></div>}
+                  {equipmentGuard && <p>Homes need a saved compatible inverter, known battery type and reserve preference. Assumptions are frozen when the event is created. {profileModel ? 'Discharge, recharge and power limits use illustrative profiles and each home’s stored modelled capacity adjusted by the event factors. Battery comparison settings do not change the event.' : 'The event uses common battery efficiencies.'} No device has been validated.</p>}
+                </div>
+              </details>
+              {targetPhase && <p>This user-set synthetic shortage targets {transformer}, phase {targetPhase}. Phase recharge uses assumed charger connections.</p>}
               {(state?.max_active_kw != null || state?.max_wave_kw != null) && <p>[SIM] Current limits: {state.max_active_kw == null ? 'no total active-load cap' : `${number(state.max_active_kw)} kW total active load`}; {state.max_wave_kw == null ? 'no per-wave cap' : `${number(state.max_wave_kw)} kW added per wave`}. {proposal?.cap_allows_request === false ? 'The initial selection cannot meet the requested reduction within these limits.' : 'The initial selection fits within these limits.'}</p>}
               {state?.solar_scenario && <p>Current event started at 10:00 IST. Assumed grid surplus: {state.solar_scenario === 'sunny' ? '12:00 to 14:00 IST' : 'none on this cloudy day'}.</p>}
               <div className="actions"><button data-tour="create" className={!active && state?.status !== 'proposed' ? 'primary' : ''} disabled={busy || data?.publicReadOnly || active || !validEventCap || !validWaveCap || (profileModel && !validCapacityFactors) || (!!targetPhase && (!transformer || !Number.isFinite(Number(phaseShortage)) || Number(phaseShortage) <= 0 || Number(phaseShortage) > 10000))} onClick={create}>Create / Propose Event</button><button data-tour="approve" className={state?.status === 'proposed' && proposal?.recommended_action === 'dispatch' ? 'primary' : ''} disabled={busy || data?.publicReadOnly || !proposal || state?.status !== 'proposed' || proposal.recommended_action !== 'dispatch'} onClick={() => eventAction('approve')}>Approve Event</button><button data-tour="step" className={active ? 'primary' : ''} disabled={busy || data?.publicReadOnly || !active} onClick={() => eventAction('step')}>Step +15 min</button><button data-tour="close" disabled={busy || data?.publicReadOnly || !active} onClick={() => eventAction('close')}>Close Event</button><button className="danger" disabled={busy || data?.publicReadOnly || !state || !['proposed', 'approved', 'running'].includes(state.status)} onClick={() => eventAction('abort')}>Emergency Abort</button></div>
             </section>
+            <section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} aria-pressed={x.id === selected} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW shortfall</small></span><span className="feeder-event" data-status={x.event_status}>{x.event_status ? x.event_status.replaceAll('_', ' ') : 'No event'}</span></button>)}</section>
           </div>
           {state?.equipment_guard && <p className="message">[SIM] This event uses saved equipment assumptions and each home's chosen reserve, with a minimum of 30%. {state.profile_model ? 'Illustrative battery-specific efficiencies and power limits apply.' : 'Common battery efficiencies apply.'} Editing the equipment scenario now does not change this event. Households can still skip.</p>}
           {state?.recovery_unavailable && <p className="message error" role="status">Recharge projection unavailable: a participating home’s backed load or battery capacity is unknown or invalid. [SIM]</p>}
@@ -342,6 +362,15 @@ function Console({ startGuide, initialView, onHome }: { startGuide: boolean; ini
                 await api(`/events/${eventId}/recover`, {policy, slots, start_slot:state.applied_recovery?.slots ?? 0});
                 setProof(null);
               }, 'Recovery saved. The next event starts with these battery levels.').then(ok => { if (ok) advance('[data-tour="apply-charge"]'); })} />}
+          <details className="panel block network-details">
+            <summary>Network and transformer phases</summary>
+            <section className="panel network-context" aria-label="Where this feeder fits">
+              <div><h2>Where this feeder fits</h2><p>Electricity reaches homes through a distribution network. BrownIn explores decisions on the selected feeder.</p></div>
+              <ol className="network-path" aria-label="Simplified electricity supply path"><li>Generation</li><li>Transmission</li><li>Substation</li><li className="network-current">Feeder {selected}</li><li>Transformers</li><li>Homes</li></ol>
+              <p className="network-note">[SIM] This is a simplified supply path. Each feeder has two synthetic transformers. You can choose a transformer and phase constraint when creating an event. The DISCOM operates the local network; coordination and approval depend on the real system.</p>
+            </section>
+            <PhaseScenario feederId={selected} transformerId={transformer} eventState={state} />
+          </details>
           <details className="panel block"><summary>Failure Theatre [SIM]</summary><p>Inject a fault and inspect confirmed relief, repair tickets, and the safety case. After changing a charge, consent or medical record, step or close the event to see the simulated release.</p><div className="inline-actions"><button disabled={busy || data.publicReadOnly || !active} onClick={() => fault('gateway_loss', 15)}>Inject Gateway Loss (15 devices)</button><button disabled={busy || data.publicReadOnly || !eventId || !['proposed', 'approved', 'running'].includes(state?.status)} onClick={() => fault('stale_telemetry', 20)}>Inject Stale Telemetry (20 homes)</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes} onClick={() => fault('missing_soc', 1)}>Remove one charge reading</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes || !!state?.profile_model} onClick={() => fault('invalid_capacity', 1)}>Invalidate one battery capacity</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes} onClick={() => fault('consent_loss', 1)}>Withdraw one consent</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes} onClick={() => fault('medical_change', 1)}>Mark one medical protected</button><button disabled={busy || data.publicReadOnly || !eventId || !['proposed', 'approved', 'running'].includes(state?.status)} onClick={() => fault('medical_override', 1)}>Test Medical Override (Expect 403 Block)</button></div></details>
           {proposal && <section className="panel block"><h2>Envelope exclusions</h2><dl className="exclusions">{Object.entries(proposal.exclusions).map(([code, count]) => <div key={code}><dt>{code.replaceAll('_', ' ')}</dt><dd>{number(count as number, 0)}</dd></div>)}</dl></section>}
         </>}
@@ -375,13 +404,6 @@ function Console({ startGuide, initialView, onHome }: { startGuide: boolean; ini
           <section className="panel block limits"><h2>Honest Limits</h2><ul>{data.evidence.limits.split('\n').filter((line: string) => line.startsWith('- ')).map((line: string) => <li key={line}>{line.slice(2)}</li>)}</ul></section>
         </>}
       </>}
-      {welcome && !expired && <dialog ref={welcomeDialog} className="welcome-dialog" aria-labelledby="welcome-title" onCancel={event => { event.preventDefault(); dismissWelcome(); }}>
-        <p className="welcome-label">WELCOME TO BROWNIN</p>
-        <h2 id="welcome-title">Explore how BrownIn works</h2>
-        <p>A shared line is short of power. In this simulation, willing homes use their batteries briefly so their neighbours can stay connected. Follow the steps to plan an event, see what happened, and check the evidence. All homes and devices are simulated.</p>
-        {error && <p role="status">The controller is unavailable. You can start the walkthrough from the sidebar when it reconnects.</p>}
-        <div className="welcome-actions"><button onClick={dismissWelcome}>Skip for now</button><button className="primary" disabled={!data || busy} onClick={() => { dismissWelcome(); go(0); }}>Start walkthrough</button></div>
-      </dialog>}
       {data && tour !== null && <Walkthrough index={tour} busy={busy}
         action={[2, 3, 4, 6, 8, 10, 11, 13, 16, 17, 19].includes(tour)}
         hint={error || (data.publicReadOnly && [2,3,4,6,8].includes(tour) ? 'This public sample is read-only. Continue to explore, or run BrownIn locally to try this action.' : tour === 2 && active ? 'An event is already active.' :
@@ -530,7 +552,7 @@ function PhaseScenario({ feederId, transformerId, eventState }: { feederId: stri
   }, [feederId, transformerId]);
   return <section className="panel block phase-scenario" data-tour="phase-scenario">
     <h2>Explore a transformer phase [SIM]</h2>
-    <p>This example uses saved synthetic inputs for {network?.sample_homes ?? 'the'} homes on the transformer selected in event setup below. A phase is one part of a three-phase supply. A shortage on one phase needs relief on that same phase.</p>
+    <p>This example uses saved synthetic inputs for {network?.sample_homes ?? 'the'} homes on the transformer selected in event setup. A phase is one part of a three-phase supply. A shortage on one phase needs relief on that same phase.</p>
     {failed ? <p>Phase scenario unavailable. Check the selected transformer’s inputs and API connection.</p> : !network ? <p>Loading scenario…</p> :
       <><p>{network.hierarchy.state} · {network.hierarchy.discom} · {network.hierarchy.substation} · {feederId} · {network.hierarchy.transformer}</p>
       <div className="table-wrap"><table><thead><tr><th>Phase</th><th>Load</th><th>Limit</th><th>Shortage</th><th>Mapped upper bound</th><th>Eligible homes</th><th>Eligible power</th><th>Trial plan power</th><th>Shortfall after trial</th></tr></thead>

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import './ReviewerTour.css';
+import { ProductHeader } from './ProductHeader';
 
-type Props = { apiBase: string; finish: () => void; fullTour: () => void };
+type Props = { apiBase: string; finish: () => void; fullTour: () => void; openConsole: () => void };
 type Result = Record<string, any>;
 const steps = [
   ['Can these homes help enough?', 'One part of the neighbourhood power line, called Phase A, needs 11.6 kW of relief. Relief is the power homes stop drawing from the line when they switch appliances to their batteries.', 'Check the request'],
@@ -16,7 +17,9 @@ const steps = [
 
 const format = (value: number) => value.toLocaleString('en-IN', {maximumFractionDigits: 2});
 
-export function ReviewerTour({apiBase, finish, fullTour}: Props) {
+const stages = ['Assess the shortage', 'Run the event', 'Recover and verify', 'Review the business case'];
+
+export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
   const [results, setResults] = useState<Result[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -30,6 +33,7 @@ export function ReviewerTour({apiBase, finish, fullTour}: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   const index = results.length;
   const complete = index === steps.length;
+  const stage = index >= 7 ? 3 : index >= 4 ? 2 : index >= 2 ? 1 : 0;
   useEffect(() => {
     heading.current?.focus();
     window.scrollTo(0,0);
@@ -152,13 +156,23 @@ export function ReviewerTour({apiBase, finish, fullTour}: Props) {
   const minimumFee = economics?.events > 0 ? economics.fixed_cost / economics.events : null;
   const maximumFee = economics?.events > 0 ? (economics.utility_benefit - economics.credits) / economics.events : null;
 
-  return <main className="review-page">
-    <header><button onClick={finish}>← Project overview</button><button onClick={fullTour}>Full walkthrough</button></header>
-    <section>
-      <small>Quick walkthrough · Simulation · {complete ? "COMPLETE" : `STEP ${index+1} OF ${steps.length}`}</small>
+  return <div className="review-flow">
+    <ProductHeader home={finish} current="Quick walkthrough">
+      <button className="product-link" onClick={fullTour}>Full walkthrough</button>
+    </ProductHeader>
+    <main className="review-page review-layout">
+    <aside className="review-context" aria-label="Walkthrough stages">
+      <p className="surface-label">Isolated simulation</p>
+      <h2>Feeder F-12</h2>
+      <p>Phase A · 11.6 kW initial shortage</p>
+      <ol>{stages.map((name, i) => <li key={name} aria-current={!complete && i === stage ? 'step' : undefined} data-complete={complete || i < stage}>{name}</li>)}</ol>
+    </aside>
+    <section aria-labelledby="review-title">
+      <p className="review-step-label">{complete ? 'Walkthrough complete' : `Step ${index + 1} of ${steps.length} · ${stages[stage]}`}</p>
       <progress value={index} max={steps.length} aria-label="Review progress" />
-      <h1 ref={heading} tabIndex={-1}>{complete ? 'Where BrownIn could pay off' : steps[index][0]}</h1>
-      {index > 0 && !complete && <div className="review-result" role="status">{outcomes[index-1]}</div>}
+      <h1 id="review-title" ref={heading} tabIndex={-1}>{complete ? 'Where BrownIn could pay off' : steps[index][0]}</h1>
+      {index > 0 && !complete && <div className="review-result" role="status"><span>Previous result</span>{outcomes[index-1]}</div>}
+      {!complete && <p>{steps[index][1]}</p>}
       {index === 6 && <div className="review-solar">
         <h2>Sunny vs cloudy recharge</h2>
         {weatherCases ? <>
@@ -199,11 +213,14 @@ export function ReviewerTour({apiBase, finish, fullTour}: Props) {
         <div><dt>Reliability</dt><dd>{outcomes[3]} {outcomes[6]}</dd></div>
         <div><dt>Recovery</dt><dd>{outcomes[4]}</dd></div>
       </dl>}
-      {complete ? <p>A pilot must confirm repeatable delivery, operating costs and what the DISCOM would pay.</p> : <p>{steps[index][1]}</p>}
+      {complete && <p>A pilot must confirm repeatable delivery, operating costs and what the DISCOM would pay.</p>}
       {error && <p role="alert">{error}</p>}
-      <button className="primary" disabled={busy} onClick={complete || (error && !retryStep) ? reset : run}>
-        {busy ? 'Running simulation…' : complete || (error && !retryStep) ? 'Start a fresh review' : error ? 'Retry connection' : steps[index][2]}
-      </button>
+      <div className="review-actions">
+        {complete && <button className="primary" onClick={openConsole}>Open Operations <span aria-hidden="true">→</span></button>}
+        <button className={complete ? 'product-link' : 'primary'} disabled={busy} onClick={complete || (error && !retryStep) ? reset : run}>
+          {busy ? 'Running simulation…' : complete || (error && !retryStep) ? 'Start a fresh review' : error ? 'Retry connection' : steps[index][2]}
+        </button>
+      </div>
       {complete && <details><summary>Economic assumptions</summary>
         <p>The base case repeats this trial {format(economics.events)} times per year and spreads ₹50,000 of installation over five years. Per delivered kWh: ₹10 utility value and ₹8 household credit. Electricity losses cost ₹8 per kWh and battery wear costs ₹1 per battery kWh. The aggregator receives ₹100 per event and pays ₹5,000 per year for operations and verification, plus installation. Credits and fees cancel in the combined net.</p>
       </details>}
@@ -239,7 +256,8 @@ export function ReviewerTour({apiBase, finish, fullTour}: Props) {
       {index > 1 && <details><summary>Review earlier results</summary>
         <ol>{outcomes.slice(0,index-1).map((item,i) => <li key={i}>{item}</li>)}</ol>
       </details>}
-      <p className="review-note">Separate temporary demo. The full walkthrough opens your regular console.</p>
+      {complete && <p className="review-note">Operations opens a separate workspace. These walkthrough events stay in this temporary session.</p>}
     </section>
-  </main>;
+    </main>
+  </div>;
 }

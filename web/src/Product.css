@@ -1,0 +1,95 @@
+.product-header {
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 10px max(16px, calc((100% - 1200px) / 2));
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+}
+
+.product-brand { display: inline-flex; align-items: center; gap: 9px; font: 700 26px/1 Fraunces, Georgia, serif; letter-spacing: -.04em; }
+.product-mark { display: grid; grid-template-columns: repeat(2, 7px); gap: 3px; flex: none; }
+.product-mark i { width: 7px; height: 7px; border-radius: 50%; background: #5ab883; }
+.product-mark i:first-child, .product-mark i:last-child { background: #e3b34a; }
+.product-header .product-home { border: 0; padding: 7px 4px; min-height: 44px; background: transparent; color: #123e35; }
+.product-location { padding-left: 18px; border-left: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.product-links { display: flex; align-items: center; margin-left: auto; }
+button.product-link { padding: 9px 12px; background: transparent; border-color: transparent; min-height: 40px; }
+button.product-link:hover:not(:disabled) { background: #eaf3ed; box-shadow: none; }
+.surface-label { display: inline-flex; width: fit-content; align-items: center; padding: 4px 8px; border: 1px solid #cde0d3; border-radius: 5px; background: #e9f3ec; color: #275b47; font-size: 12px; font-weight: 700; }
+
+.review-flow .review-layout {
+  max-width: 1250px;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: clamp(16px, 4vw, 56px);
+  align-items: start;
+  padding: clamp(20px, 4vw, 50px) clamp(16px, 3vw, 32px);
+}
+
+.review-context { min-width: 0; border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 18px; }
+.review-context .surface-label { margin-bottom: 12px; font-size: 12px; }
+.review-context h2 { margin-bottom: 4px; }
+.review-context p { font-size: 13px; }
+.review-context ol { list-style: none; padding: 0; margin: 16px 0 0; }
+.review-context li { margin: 0; padding: 8px 0 8px 14px; border-left: 2px solid var(--line); font-size: 13px; color: var(--muted); }
+.review-context li[aria-current="step"] { border-color: #126248; background: #edf5ef; color: #123e35; font-weight: 700; }
+.review-context li[data-complete="true"] { border-color: #86ba9a; }
+.review-layout > section { min-width: 0; border-radius: 12px; padding: clamp(18px, 3vw, 34px); }
+.review-layout .review-step-label { font-size: 13px; font-weight: 700; margin: 0; }
+.review-layout progress { display: block; margin: 10px 0 24px; height: 8px; }
+.review-layout .review-result > span { display: block; font-size: 12px; font-weight: 700; color: #326451; margin-bottom: 4px; }
+.review-layout .review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 18px 4px; }
+.review-layout .review-business ul { padding-left: 16px; }
+
+.console-brand { overflow: hidden; }
+.nav-collapsed .console-brand { width: 17px; }
+.sidebar .sidebar-home { display: flex; align-items: center; gap: 11px; width: 100%; margin-top: 16px; padding: 10px 12px; color: #d5eadc; background: transparent; border: 0; text-align: left; }
+.sidebar .sidebar-home:hover:not(:disabled) { background: #ffffff18; color: #fff; }
+.nav-collapsed .sidebar-home { justify-content: center; padding-inline: 0; }
+.workspace .workspace-path { font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+.workspace-path span { margin-inline: 5px; color: #638577; }
+.session-strip { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 3px 12px; border-bottom: 1px solid var(--line); padding: 0 0 10px; margin-bottom: 18px; color: var(--muted); font-size: 13px; }
+.sidebar .sidebar-review { margin-top: 6px; }
+.workspace .ops-metrics .summary { box-shadow: none; }
+.workspace .ops-grid { gap: 12px; }
+.workspace .event-controls { display: block; padding: clamp(16px, 2vw, 24px); border-top: 3px solid #126248; }
+.workspace .event-controls .event-status { margin: 6px 0 10px; }
+.workspace .event-controls > p:not(.event-status) { margin-bottom: 6px; }
+.workspace .event-setup { grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px; }
+.workspace .event-setup label { min-width: 0; }
+.workspace .event-setup select, .workspace .event-setup input:not([type="checkbox"]) { width: 100%; }
+.event-advanced { margin-top: 14px; }
+.event-advanced[open] { border-top: 1px solid var(--line); padding-top: 12px; }
+.event-advanced summary, .network-details > summary { cursor: pointer; font-weight: 700; }
+.network-details .network-context { border: 0; padding: 16px 0 6px; }
+.network-details .phase-scenario { box-shadow: none; margin-bottom: 0; }
+
+@media (min-width: 1240px) {
+  .workspace .ops-grid { grid-template-columns: minmax(0, 1fr) 258px; align-items: start; }
+  .workspace .ops-grid .feeder-panel { grid-template-columns: minmax(0, 1fr); }
+  .workspace .event-controls .actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 850px) {
+  .nav-collapsed .console-brand { width: auto; }
+  .sidebar .sidebar-home { display: none; }
+  .sidebar.menu-open .sidebar-home { display: flex; }
+  .nav-collapsed .sidebar-home { justify-content: flex-start; padding-inline: 12px; }
+}
+
+@media (max-width: 680px) {
+  .product-header { gap: 6px 8px; }
+  .product-location { display: none; }
+  .review-flow .review-layout { grid-template-columns: minmax(0, 1fr); }
+  .review-context { padding: 12px 16px; }
+  .review-context h2 { font-size: 18px; }
+  .review-context .surface-label { margin-bottom: 4px; }
+  .review-context p:not(.surface-label) { margin-bottom: 0; }
+  .review-context ol { display: none; }
+  .workspace .event-setup { grid-template-columns: minmax(0, 1fr); }
+  .workspace .ops-metrics .summary { padding: 12px; }
+  .workspace .ops-metrics .summary h2 { font-size: 24px; }
+}
