@@ -1,10 +1,110 @@
 # BrownIn
 
-A deterministic [SIM] demonstration of pooling inverter-backed load to protect unbacked neighbours on a constrained feeder. The dashboard controls a real SQLite-backed FastAPI simulation; it is not connected to physical hardware.
+**Can a neighbourhood reduce demand on an overloaded line while preserving backup power for participating homes?**
+
+BrownIn is an interactive distribution grid simulator. When a local line is short of capacity, an operator can ask consenting households to run selected appliances from their own inverter batteries for a short time. The homes draw less power from the line. Electricity stays inside each home.
+
+[Open BrownIn](https://brown-in.netlify.app/) · [Quick walkthrough](https://brown-in.netlify.app/?view=review) · [Full walkthrough](https://brown-in.netlify.app/?view=tour) · [Failure walkthrough](https://brown-in.netlify.app/?view=failure) · [Operations](https://brown-in.netlify.app/?view=console)
+
+The homepage includes a 2-minute 10-second animated explanation with English captions. The simulation uses synthetic households, emulated relays and a SQLite event history. The proposed hardware needs independent testing. No live utility equipment, customer accounts or payments are connected.
+
+## Start here
+
+| Route | What to try | What to look for |
+| --- | --- | --- |
+| Quick walkthrough | Follow eight decisions on F-12 Phase A | A refused request, a smaller trial, a device failure, recharge and the business case |
+| Full walkthrough | Follow 29 cards across the console | Household choices, operator controls, field records and audit evidence |
+| Failure walkthrough | Pick one fault and repeat with a fresh trial | Which home leaves, how much relief remains and whether the event can be replayed |
+| Operations | Set up your own event | Compare the request, the proposal and the reduction actually delivered |
+
+Quick and Failure each start a separate temporary experiment. Full uses your console state. Choose **Start a fresh demo** in the hosted console before repeating the Full walkthrough from its original conditions.
+
+## Why location matters
+
+A substation supplies a neighbourhood through a feeder. Distribution transformers step the voltage down for homes. Each transformer has phases A, B and C. A household can have multiple phases, and its backed appliances may use only some of them. Reducing demand on B does little for a constraint on A. BrownIn counts only the mapped backed load relevant to the request. Missing or uncertain mappings cannot establish confirmed phase relief.
+
+The distribution company (DISCOM) sets the need. An operator reviews the proposal and approves or stops the event. A proposed home gateway receives requests, and a compatible switching interface allows the inverter to take over backed circuits. Households can decline participation or protect critical backup. The simulation checks charge, equipment assumptions, consent and participation history.
+
+| Seeded feeder | Modelled homes | Initial feeder request | Try this |
+| --- | ---: | ---: | --- |
+| F-08 | 500 | 65 kW | Inspect a shortage too large for the available homes |
+| F-12 | 500 | 30 kW | Run a dispatch and compare recovery |
+| F-21 | 500 | 15 kW | Explore a smaller request |
+
+The feeder-wide requests differ from the single-phase example below. The base seed is 42 with deterministic feeder offsets. Saved household changes can affect later proposals.
+
+## Follow the Quick walkthrough
+
+1. **Check the request.** Phase A needs 11.6 kW. The 33 eligible homes offer 6.46 kW, leaving 5.14 kW uncovered. BrownIn refuses the full request. The operator still needs another response.
+2. **Propose 3 kW.** This is a separate trial with 17 selected homes. It leaves the original shortage unresolved.
+3. **Approve and run 15 minutes.** Confirmed reduction reaches 3.05 kW in the first interval.
+4. **Simulate gateway loss.** One home returns to grid supply. The next interval delivers 2.91 kW, leaving 0.09 kW unmet. Only 15 of the 30 minutes were fully covered.
+5. **Close the event.** Immediate charging would peak at 47.90 kW on Phase A. With charging constrained by available capacity, the peak falls to 44.56 kW. Both exceed the 33.01 kW limit because other demand already exceeds it.
+6. **Compare recovery strategies.** Check sunny and cloudy projections for homes with and without panels. Inspect the gap if another shortage arrives after an hour.
+7. **Verify replay.** Repeat the recorded actions from the same starting conditions.
+8. **Calculate annual economics.** Open the assumptions and downside cases. The commercial example uses a separate feeder-wide service.
+
+These rounded values describe a fresh seeded run. The [animation](web/public/brownin.mp4) illustrates the same trial. The [English captions](web/public/brownin.en.vtt) contain its narration.
+
+## Run the Full walkthrough
+
+| Page | What to do |
+| --- | --- |
+| Operations | Select F-12, inspect the network, propose and approve an event, then advance the simulated clock. Compare the result with ordinary backup and delayed appliances. |
+| Operations, recovery | Inject gateway loss during the active event. Compare a hypothetical additional utility response, close the event and inspect the recharge curves. Run the solar and second-shortage comparisons before applying a recovery policy. |
+| Households | Open a home, inspect eligibility and credit, switch between English and Hindi, and review battery preferences. Saving critical backup excludes that home and ends active participation. Battery type informs future equipment checks. |
+| Field Work | Select a home, change the commissioning ticks and press **Save checklist** once. Review the fault tickets from the earlier injection. These records represent simulated checks. |
+| Audit & Limits | Verify the receipt chain, replay the event, explore the business case and inspect the evidence and limitations. |
+
+Use the sidebar sections to revisit a particular result. Skipping a card skips its action. If a later comparison needs a completed event, return to Operations and finish one first.
+
+## Test a failure
+
+Choose gateway loss, stale telemetry, invalid battery capacity or consent withdrawal. Start the 30 kW F-12 event, inject the fault and advance 15 minutes. Check the released home and the remaining shortfall. **Reconnect and read event state** compares the stored event with the previous response. **Abort simulated event** should leave zero relays open. Verify replay and repeat with a fresh trial.
+
+Invalid capacity makes the recharge projection unavailable. A successful readback checks the stored simulation state. A real restart would require independent reconciliation with devices and meters.
+
+## Read the numbers
+
+| Metric | Interpretation |
+| --- | --- |
+| kW | Power at a given time. A 3 kW reduction sustained for 15 minutes shifts 0.75 kWh. |
+| kWh shifted | Sum of confirmed interval power multiplied by interval duration in hours. |
+| Fully covered minutes | Time in completed intervals where confirmed relief met the entire request. |
+| Remaining shortfall | Requested reduction minus confirmed reduction, floored at zero. This measures the missed target. |
+| State of charge (SOC) | Battery charge as a percentage of capacity. The default model protects a 30% reserve and accounts for uncertainty in the estimate. |
+| Recharge peak | Highest combined demand from other loads and charging. Compare it with the relevant feeder or phase limit. |
+| Battery debt | Energy still needed to restore the battery after use. Grid energy required includes charging losses. |
+
+A proposal estimates what eligible homes could deliver. The controller counts relief only after an emulated relay confirms the switch. A peak reading alone cannot establish sustained coverage.
+
+**Step +15 min** advances the model by one interval. Four steps cover an hour. Closing can add up to 45 minutes for staggered reconnection, with battery use during the wait included in recovery. Emergency abort releases all relays immediately.
+
+## Recharge and renewables
+
+Immediate charging starts all chargers together. Staggered charging starts four groups 15 minutes apart. Feeder-aware charging uses spare capacity and can take longer. Compare the peak, time above the limit and energy still owed after four hours.
+
+Under the default efficiencies, delivering 1 kWh to appliances uses about 1.18 kWh from the battery. Restoring that energy from the grid takes about 1.31 kWh at 85% discharge and 90% charge efficiency. Optional battery profiles use their own illustrative assumptions.
+
+The solar-aware comparison models rooftop surplus for equipped homes and assumed grid solar availability for both groups. Cloud cover reduces those inputs. A household without panels can still charge during a modelled grid surplus window. The separate renewable overlap comparison measures timing against fixed schedules. Neither establishes the actual energy source or emissions avoided.
+
+**Apply recharge** saves the selected recovery interval. The solar and second-shortage comparisons are projections. The second-shortage exercise carries charge forward and tests another request. The household backup estimate assumes a constant backed load.
+
+## Business case
+
+The proposed service uses compatible equipment already in place. The DISCOM pays for verified reductions and an aggregator operates the programme. Households earn credits and bear extra recharge losses and battery wear. The commercial screen compares three annual balances.
+
+- **DISCOM** receives the assumed value of delivered relief and pays household credits and the aggregator fee.
+- **Aggregator** earns the event fee and pays annual operating costs plus annualised setup costs.
+- **Households** receive credits and pay for incremental electricity losses and wear. The result pools all participating homes.
+
+The base illustration assumes 40 events per year, ₹170 per event, ₹10,000 setup spread over five years and ₹3,000 annual operations and verification. Assumed values per kWh are ₹12 for utility relief, ₹5 for household credit, ₹8 for extra electricity and ₹1 per battery kWh for wear. The console's simulated receipt rate is separately set at ₹8 per shifted kWh.
+
+The commercial screen caps payable delivery at 30 kWh and uses the lowest delivered energy across five seeded runs. It prices recovery using the largest draw. Try lower participation, reduced payment and higher fixed costs. New hardware, actual tariffs and individual compensation require separate validation. The small Phase A trial has its own calculator in Audit & Limits.
 
 ## Local setup
 
-Requires Python 3.12+, Node 20.19+ or 22.12+, and npm. Install dependencies once from the repository root:
+Requires Python 3.12+, Node 20.19+ on the 20.x line or Node 22.12+, and npm. Install dependencies once from the repository root:
 
 macOS / Linux:
 
@@ -40,57 +140,89 @@ On Windows PowerShell, use these commands in two terminals instead:
 npm.cmd run dev --prefix web
 ```
 
-Open [the dashboard](http://localhost:5173) and [API docs](http://localhost:8000/docs). Override the frontend API with `VITE_API_URL` if needed. The first API startup seeds three 500-home feeders into `brownin-live.db` (base seed 42, deterministic feeder offsets). F-12 demonstrates dispatch, F-08 demonstrates unsafe refusal, and F-21 has a smaller deficit.
+Open [the local site](http://localhost:5173) and [API documentation](http://localhost:8000/docs). The API starts on port 8000. For a different address, set `VITE_API_BASE_URL` before starting Vite. The frontend also accepts `VITE_API_URL` as a fallback.
 
-## Demonstration path
+### Enable all three walkthroughs locally
 
-For a plain-language explanation of the event, graphs, battery calculations and reviewer questions, see the [walkthrough guide](docs/walkthrough-guide.md).
+Quick and Failure require isolated sessions. Set these variables in the API terminal before starting Uvicorn.
 
-1. In Operations, select F-12 and Create / Propose Event. Inspect exclusions and the projected unbacked beneficiary count, then Approve Event.
-2. Step +15 min. Expand Failure Theatre and inject gateway loss. Confirm relief drops immediately, and inspect fail-safe CLOSED tickets in Field Work.
-3. Step again to recruit another wave. In Households, filter Dispatched, select a home, switch English/हिन्दी and Skip Tonight. Its relay closes immediately.
-4. Test Medical Override: the API rejects it with `403 MEDICAL_PROTECTED_IMMUTABLE` and persists the audit attempt.
-5. Close Event to simulate four reconnection waves. In Operations, compare immediate, staggered and feeder-aware charging for the same battery energy debt. The table shows projected feeder peak, overload minutes, grid energy drawn and battery energy still owed after four hours. Audit & Limits shows rebound, downloadable safety/replay evidence, earned credits and receipt verification.
+```sh
+export BROWNIN_ISOLATED_DEMO=1
+export BROWNIN_PUBLIC_READ_ONLY=1
+.venv/bin/python -m uvicorn api.main:app --port 8000
+```
 
-All operational times are simulated. Stepping advances 15 minutes, and four control steps complete the one-hour event. Closing also simulates up to 45 minutes of staggered reconnection; battery energy while waiting is accounted for. Reserve-constrained homes reconnect immediately. Emergency Abort immediately restores relays; its recharge staggering is modelled separately. Only contact-confirmed open relays deliver relief; only measured simulated energy earns receipts. SOC, skips, failed gateways and turns persist across events; restarting does not reset them. Use `BROWNIN_DB=/absolute/path/fresh-demo.db` to run a separate fresh demonstration.
+```powershell
+$env:BROWNIN_ISOLATED_DEMO = "1"
+$env:BROWNIN_PUBLIC_READ_ONLY = "1"
+.\.venv\Scripts\python.exe -m uvicorn api.main:app --port 8000
+```
+
+With both flags unset, Operations uses a shared local SQLite database at `brownin-live.db`. The first startup seeds the feeders. To start clean, set `BROWNIN_DB` to a new absolute database path before startup. Keep this mode on localhost.
+
+## Sessions and deployment
+
+The [hosted frontend](https://brown-in.netlify.app/) uses Netlify and the [API](https://brown-in.onrender.com/healthz) uses Render. The landing page checks API readiness while visitors read. A cold start can delay the first action. If the console reports a connection problem, use **Retry connection**.
+
+- **Private demo** — The API creates a temporary SQLite database and returns a token. The console stores it in session storage and sends it in `X-BrownIn-Session`. Reloading the same tab can resume the event. A fresh demo starts from the seed.
+- **Expiry** — Sessions expire after an hour without requests. A process restart also clears them. The console replaces an expired session with a fresh simulation. Quick and Failure offer a fresh trial when their session is lost.
+- **Public sample** — Without a session, the public API permits reads and selected comparisons. Shared event writes return HTTP 403. Unknown session tokens return HTTP 410. At the 64-session limit, session creation returns HTTP 503.
+- **Hosting** — Use one Uvicorn worker and one instance for the temporary session registry. Set both demo flags to `1`, set `ALLOWED_ORIGINS` to the exact frontend origin and configure the frontend API URL at build time. Replace the example origin in [render.yaml](render.yaml). [netlify.toml](netlify.toml) defines the frontend build.
+
+The session token isolates simulator state. Production identity, device authorization and durable multi-worker sessions would require additional infrastructure.
+
+## Repository map
+
+| Path | Responsibility |
+| --- | --- |
+| [web/src](web/src) | React and TypeScript landing page, console and walkthroughs |
+| [web/public](web/public) | Web video, poster, captions and favicon |
+| [api](api) | FastAPI routes, controller, phase model, recovery, replay and economics |
+| [ledger](ledger) | SQLite schema, seeded households and persisted records |
+| [emulator](emulator), [envelope](envelope), [policy](policy) | Simulated devices, eligibility and selection |
+| [scenarios](scenarios) | Matched comparisons, two-event experiments, sensitivity and forecasting |
+| [tests](tests) | Backend regression tests |
+| [scripts/verify.py](scripts/verify.py) | Full checks and source fingerprint |
+| [docs/limits.md](docs/limits.md) | Assumptions and validation gaps |
 
 ## Verification
+
+Run from the repository root. The full verifier requires GNU Make on PATH and writes `verification.json`.
 
 ```sh
 .venv/bin/python scripts/verify.py
 ```
 
-On Windows PowerShell, with GNU `make` on `PATH`:
-
 ```powershell
 .\.venv\Scripts\python.exe scripts\verify.py
 ```
 
-To run the Python tests and frontend build individually without `make`:
+The verifier runs pytest, the controller selfcheck, `make results`, TypeScript and the production build. The [CI workflow](.github/workflows/ci.yml) runs the backend tests, selfcheck, typecheck and build on pushes and pull requests.
 
-```powershell
-.\.venv\Scripts\python.exe -m pytest tests/ -q
-.\.venv\Scripts\python.exe brownin_v2.py selfcheck
-npm.cmd run build --prefix web
-npm.cmd run typecheck --prefix web
+To run individual checks with the environment activated, use these commands. On Windows PowerShell use `npm.cmd` if script execution is restricted.
+
+```sh
+python -m pytest tests/ -q
+python brownin_v2.py selfcheck
+npm run typecheck --prefix web
+npm run build --prefix web
 ```
 
-This runs pytest, the controller selfcheck, `make results`, the frontend TypeScript check and the frontend production build. It writes `verification.json` with command results and a source fingerprint. The live readiness scorecard shows GREEN only when all checks passed and the current source fingerprint matches. Physical/lab and field/shadow-mode evidence always remain RED / UNTESTED.
+The [live evidence endpoint](https://brown-in.onrender.com/evidence) reports verification status, source match and deployment identifier. Compare its fingerprint with [verification.json](verification.json). The fingerprint covers selected source files and build inputs. Review the published media and walkthroughs in a browser too.
 
-`make results PYTHON=.venv/bin/python` regenerates monthly Monte Carlo, sensitivity, forecast benchmark and the **Multi-Day SOC Stress** results. The stress case carries SOC without recharge through three evenings and refuses Day 3. Monthly comparisons retain their independent-event SOC reset assumption.
+### Release checks
 
-## Controller and audit contract
+1. Open the homepage in separate desktop and mobile sessions. Play the video, enable captions and check the walkthrough link.
+2. Complete Quick and open Operations. Run Full with actions enabled and confirm the response panel appears once. Check that the solar comparison opens and the economics button is visible.
+3. Exercise all four failure types. Check release, readback, abort and replay.
+4. Propose an event in one private demo. Confirm the second visitor still has a clean feeder. Reload both, reset one and confirm the other retains its event.
+5. In a disposable browser session, replace the saved console token with an invalid value and reload. Check for a fresh private simulation. Confirm the public sample remains clean.
 
-- `/feeders`, `/homes`, `/events/{eid}/proposal`, `/events/{eid}/state`: live feeder, envelope and time series.
-- `/events/{eid}/approve`, `/step`, `/close`, `/abort`: transactional controller actions; duplicate approval is idempotent.
-- `/events/{eid}/inject-fault`, `/homes/{hid}/skip`, `/homes/{hid}/commissioning`, `/faults`: consent, faults and persisted commissioning.
-- `/events/{eid}/safety-case`, `/receipts`, `/credits`, `/receipts/verify`, `/evidence`: pseudonymous evidence and SHA-256 receipt chain.
+## Evidence and replay
 
-Receipt exports use a fixed allowlist and pseudonymous home IDs. SQLite triggers reject receipt updates/deletes; verification independently detects row tampering if these protections are bypassed. No data is staged automatically. Generated databases, bytecode, logs and node_modules are ignored.
+`GET /feeders` and `GET /homes?feeder_id=F-12` expose the simulation inputs. Create an event with `POST /events`, read its proposal and use the event-specific approval, step, close or abort routes. Inspect `/events/{eid}/state` and `/events/{eid}/safety-case` for the resulting state and decisions.
 
-`POST /auth/demo` returns a signed read-only demo credential when `DEMO_MODE=1`; write endpoints reject this token. The local demo permits unauthenticated controller actions. Production identity, physical contacts, SMS delivery and autonomous wall-clock operation are outside this demonstration.
-
-See [Honest Limits](docs/limits.md) for modelling assumptions and validation gaps.
+The receipt chain records simulated credits. **Verify Hash Chain** checks record integrity. SQLite triggers restrict receipt updates and deletion. The chain has no external trust anchor.
 
 ### Verify an event replay
 
@@ -102,17 +234,17 @@ python -m api.replay E-001-replay.json
 
 Use the downloaded filename. The command uses a temporary in-memory ledger and exits with status 1 on a mismatch. Receipt comparisons cover household amounts, energy, minutes, turns and battery levels. Database-wide receipt numbering and chain integrity have their own **Verify Hash Chain** check. Older events created before starting conditions were recorded require a fresh demonstration.
 
-After closing an event, use **If the power fails again** in Operations. Choose a charging policy and advance recovery by 15 minutes to four hours. Inspect a participating home's backup at its stated load and compare it with ordinary backup at the same 30% reserve. The next event on this feeder uses the saved charge levels. Replay also checks each recovery action and its household results.
+### Reproduce comparisons
 
-The Operations scenario selector defaults to a 10:00 IST shortage. Sunny and cloudy cases share load, batteries and policy assumptions. Only the assumed grid surplus signal changes. Sunny uses noon to 14:00 IST, while cloudy has no window. After recovery, inspect grid kWh inside and outside the window and battery kWh still owed. Choose **Continue at feeder clock** for back-to-back events. Moving to the next morning preserves the saved battery levels and simulates no additional charging during the gap.
+Use the same project source and the downloaded JSON package. The CSV export is for inspection.
 
+```sh
+python -m scenarios.matched_evidence path/to/matched-reference.json
+python -m api.second_shortage path/to/comparison.json
+```
 
-The Render configuration enables `BROWNIN_PUBLIC_READ_ONLY=1` as a public demo fallback. It blocks state-changing API requests and labels the interface read-only; use a freshly seeded sample database. Local mode remains interactive when this variable is unset. The public fallback does not create isolated interactive sessions or provide production authentication.
+The monthly comparison resets charge for each event. The two-event experiment carries charge through recovery. The three-day stress case models no recharge and refuses the third day. These experiments answer different questions.
 
+## Limits
 
-To independently recompute a downloaded matched monthly comparison, use the same project source and run `python -m scenarios.matched_evidence path/to/matched-reference.json`. The command checks the source fingerprint and recomputes the published scenario, seeds, inputs and results. It exits nonzero if they differ. The companion CSV is for inspection; it is not a replay package. This synthetic monthly comparison resets SOC per event.
-
-To recompute a downloaded second-shortage comparison with the same source, run `python -m api.second_shortage path/to/comparison.json`. This checks the source fingerprint and recomputes anonymous simulated inputs; it does not authenticate the file or validate its assumptions.
-
-
-`BROWNIN_ISOLATED_DEMO=1` enables temporary single-process per-visitor simulation databases, with a one-hour idle expiry and bounded capacity. Render configuration enables it alongside the shared read-only fallback. Sessions do not survive process restarts and are not production authentication or multi-worker infrastructure. When capacity is reached the interface falls back to read-only.
+The results describe synthetic inputs and emulated devices. Real deployment would require verified topology, equipment compatibility, household consent, independent lab testing, measured baselines and utility approval. See the [model assumptions and limitations](docs/limits.md) before interpreting the results.
