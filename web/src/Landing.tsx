@@ -1,6 +1,6 @@
 import { wakeApi } from './wakeApi';
 import { Icon, type IconName } from './Icon';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './Landing.css';
 import { ProductHeader } from './ProductHeader';
 
@@ -58,6 +58,55 @@ function EvidencePreview({openEvidence}: {openEvidence: () => void}) {
   </section>;
 }
 
+function Explainer() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const player = useRef<HTMLVideoElement>(null);
+  const [ended, setEnded] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  function watch() {
+    const video = player.current!;
+    dialog.current!.showModal();
+    if (video.error) {
+      setFailed(false);
+      video.load();
+    }
+    // Keep native controls available if the browser requires a second tap.
+    void video.play().catch(() => {});
+  }
+
+  return <>
+    <button className="film-poster" onClick={watch} aria-haspopup="dialog"
+      aria-label="Play How BrownIn works, 2 minutes 10 seconds">
+      <img src="/brownin-poster.jpg" width="1920" height="1080" alt="" />
+      <span className="film-title">
+        <svg viewBox="0 0 44 44" width="44" height="44" aria-hidden="true">
+          <circle cx="22" cy="22" r="22" fill="#ffc248" />
+          <path d="M18 13 L32 22 L18 31 Z" fill="#103c32" />
+        </svg>
+        How BrownIn works <time dateTime="PT2M10S">2:10</time>
+      </span>
+    </button>
+    <dialog className="film-player" ref={dialog} aria-label="How BrownIn works"
+      onClose={() => player.current?.pause()}
+      onClick={event => { if (event.target === dialog.current) dialog.current.close(); }}>
+      <div className="film-toolbar">
+        <strong>How BrownIn works</strong>
+        <button onClick={() => dialog.current?.close()} aria-label="Close video"><Icon name="close" /></button>
+      </div>
+      <video ref={player} controls playsInline preload="none" poster="/brownin-poster.jpg"
+        aria-label="BrownIn animated explainer" src="/brownin.mp4"
+        onEnded={() => setEnded(true)} onPlay={() => setEnded(false)} onError={() => setFailed(true)}>
+        <track kind="captions" label="English" srcLang="en" src="/brownin.en.vtt" />
+      </video>
+      {(ended || failed) && <div className="film-toolbar">
+        <span>{failed ? 'Video unavailable.' : 'Try the simulation yourself.'}</span>
+        <a href="#walkthroughs" onClick={() => dialog.current?.close()}>Walkthroughs <Icon name="down" /></a>
+      </div>}
+    </dialog>
+  </>;
+}
+
 export function Landing({openConsole, startTour, startReview, startFailure, openEvidence}: Props) {
   return <div className="landing">
     <ProductHeader home={() => window.scrollTo(0, 0)} current="Overview">
@@ -74,21 +123,7 @@ export function Landing({openConsole, startTour, startReview, startFailure, open
             <button className="landing-start" onClick={openConsole}>Open Console <Icon name="right" /></button>
           </div>
         </div>
-        <aside className="scenario-preview" aria-labelledby="featured-scenario">
-          <div className="scenario-preview-header"><span>Walkthrough scenario</span><span className="surface-label">Simulated</span></div>
-          <div className="scenario-preview-body">
-            <h2 id="featured-scenario">A shortage on Feeder F-12</h2>
-            <dl>
-              <div><dt>Reduction needed</dt><dd>11.6 <small>kW</small></dd></div>
-              <div><dt>Where it’s needed</dt><dd>Phase A</dd></div>
-            </dl>
-            <ol>
-              <li><strong>Assess</strong><span>See whether eligible homes can cover the shortage.</span></li>
-              <li><strong>Run</strong><span>Try a smaller event and see what happens when a device drops out.</span></li>
-              <li><strong>Review</strong><span>Compare recharge and see when the service could pay for itself.</span></li>
-            </ol>
-          </div>
-        </aside>
+        <Explainer />
       </section>
       <section id="walkthroughs" className="landing-workspace" aria-labelledby="workspace-routes">
         <h2 tabIndex={-1} id="workspace-routes">Choose a walkthrough</h2>
