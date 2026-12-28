@@ -1,7 +1,7 @@
 {
   "passed": true,
-  "source_fingerprint": "33896453ab4885ff4767fa5eb8e0583bc03e8d5a61cf7bfd937cab1d1d1e432c",
-  "timestamp": "2026-12-27T17:16:27.717404+00:00",
+  "source_fingerprint": "ff8a88f185e50107bdf1a3052b93e7ccfe23398e7f912b594a512e9e7a4d1cbd",
+  "timestamp": "2026-12-28T03:19:34.902917+00:00",
   "checks": [
     {
       "name": "Full pytest suite",
@@ -13,7 +13,7 @@
         "-q"
       ],
       "exit_code": 0,
-      "output": "........................................................................ [ 33%]\n........................................................................ [ 66%]\n........................................................................ [100%]\n============================== warnings summary ===============================\n.venv\\windows-python\\tools\\Lib\\site-packages\\fastapi\\testclient.py:1\n  .\\.venv\\windows-python\\tools\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n216 passed, 1 warning in 102.64s (0:01:42)\n"
+      "output": "........................................................................ [ 33%]\n........................................................................ [ 66%]\n........................................................................ [100%]\n============================== warnings summary ===============================\n.venv\\windows-python\\tools\\Lib\\site-packages\\fastapi\\testclient.py:1\n  .\\.venv\\windows-python\\tools\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n216 passed, 1 warning in 98.04s (0:01:38)\n"
     },
     {
       "name": "Controller selfcheck",
@@ -56,7 +56,7 @@
         "web"
       ],
       "exit_code": 0,
-      "output": "\n> brownin-web@0.1.0 build\n> vite build\n\nvite v7.3.8 building client environment for production...\ntransforming...\n\u00e2\u0153\u201c 457 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                   0.44 kB \u00e2\u201d\u201a gzip:   0.30 kB\ndist/assets/index-HmDzlY7A.css   42.80 kB \u00e2\u201d\u201a gzip:   9.75 kB\ndist/assets/index-BnZY4j5e.js   745.57 kB \u00e2\u201d\u201a gzip: 211.77 kB\n\n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n\u00e2\u0153\u201c built in 3.22s\n"
+      "output": "\n> brownin-web@0.1.0 build\n> vite build\n\nvite v7.3.8 building client environment for production...\ntransforming...\n\u00e2\u0153\u201c 457 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                   0.44 kB \u00e2\u201d\u201a gzip:   0.30 kB\ndist/assets/index-BRbyBOx5.css   43.03 kB \u00e2\u201d\u201a gzip:   9.86 kB\ndist/assets/index-nlBh_9lV.js   746.17 kB \u00e2\u201d\u201a gzip: 212.13 kB\n\n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n\u00e2\u0153\u201c built in 5.58s\n"
     }
   ]
 }
