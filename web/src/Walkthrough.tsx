@@ -19,6 +19,7 @@ export const stops = [
   ['Operations', '[data-tour="second-shortage"]', 'What if there is another shortage?', 'Choose Compare second shortage. Try one hour of recharge, then try none. Compare the second shortfall and deadline misses against recharge peak. A policy can ease the first recharge peak while leaving less backup for the next request.'],
   ['Operations', '[data-tour="apply-charge"]', 'Save recharge for the next event', 'Choose a charging method and how much time to advance, then click Apply recharge. This step changes saved battery levels for the next event on this feeder. The comparison tools above just project what would happen.'],
   ['Operations', '[data-tour="outage-result"]', 'What would one home have left?', 'Choose a participating home. Compare its remaining backup minutes with ordinary backup, where the battery waited for an outage. Both estimates use the same appliance load and reserve. They apply to the selected home.'],
+  ['Operations', '[data-tour="rotating-dispatch"]', 'Can homes recharge in time?', 'Choose Compare utility support. With help, rotating groups cover 8.5 kW. Try 25% enrolment and 30% gateway loss and run it again. Too few homes remain for the second request. Choose Test more utility support to see how much the remaining homes can safely offer.'],
   ['Operations', '[data-view="Households"]', 'See who can take part', 'Open Households to inspect who could participate and why other homes were excluded.'],
   ['Households', '.home-list tbody button', 'Choose a household', 'Click a household ID. You can filter by eligibility reason and compare a home that can participate with one that is protected or has too little reserve.'],
   ['Households', '.phone', 'Why would a household sign up?', 'The preview shows charge, eligibility, turns and simulated credit. Credits compensate the household for helping reduce demand. A household can skip, and medically protected homes are excluded. Equipment and reserve settings are below.'],
@@ -63,7 +64,7 @@ export function Walkthrough({ index, hint, action, busy, move, exit }: Props) {
     '[data-tour="alternatives"]', '[data-tour="commission"]',
     '[data-tour="outage-result"]', '[data-tour="faults"]',
     '[data-tour="receipts"]', '[data-tour="proof"]', '.limits',
-    '[data-tour="delivery"]', '[data-tour="utility-response"]', '[data-tour="solar-lab"]',
+    '[data-tour="delivery"]', '[data-tour="utility-response"]', '[data-tour="solar-lab"]', '[data-tour="rotating-dispatch"]',
     '[data-tour="second-shortage"]', '[data-tour="business-case"]', '[data-tour="pilot-path"]', '[data-tour="service-evidence"]',
   ].includes(selector) || (selector === '.phone' && narrow);
   useLayoutEffect(() => {
@@ -71,7 +72,7 @@ export function Walkthrough({ index, hint, action, busy, move, exit }: Props) {
   });
   const hasTarget = target !== null;
   useLayoutEffect(() => {
-    if (selector === '[data-tour="solar-lab"]' && target instanceof HTMLDetailsElement) target.open = true;
+    if (target instanceof HTMLDetailsElement && (selector === '[data-tour="solar-lab"]' || selector === '[data-tour="rotating-dispatch"]')) target.open = true;
   }, [selector, target]);
   useLayoutEffect(() => {
     if (!inline || !target) {

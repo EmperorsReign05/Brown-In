@@ -157,8 +157,44 @@ def simulate(seed, request, *, prior=None):
                 utility_response_required=any(q['gap_kw'] > 1e-9 for q in intervals))
 
 
-def paired_trial(seed, *, enrollment=.5, loss_fraction=0., service_kw=8.5):
+def paired_trial(seed, *, enrollment=.5, loss_fraction=0., service_kw=8.5, utility_support=True):
     """Two separately approved requests with an hour of recovery after each."""
-    first = simulate(seed, Request(utility_kw=30-service_kw, enrollment=enrollment, loss_fraction=loss_fraction))
-    second = simulate(seed, Request(shortage_kw=35, utility_kw=35-service_kw, enrollment=enrollment), prior=first)
+    first = simulate(seed, Request(utility_kw=30-service_kw if utility_support else 0.,
+                                   enrollment=enrollment, loss_fraction=loss_fraction))
+    second = simulate(seed, Request(shortage_kw=35, utility_kw=35-service_kw if utility_support else 0.,
+                                    enrollment=enrollment), prior=first)
     return first, second
+
+
+def _console_result(event):
+    intervals = [{**q, 'homes': len(q['homes'])} for q in event['intervals']]
+    return dict(
+        decision=event['decision'], reason=event['reason'], full_coverage=event['full_coverage'],
+        eligible=event['eligible_homes'], participants=event['participants'],
+        replacements=event['replacements'], missed=event['missed'],
+        reserve_violations=event['reserve_violations'], intervals=intervals,
+        recovery=event['recovery'], budget_kwh=event['budget_kwh'],
+        delivered_kwh=event['delivered_kwh'], battery_kwh=event['battery_kwh'],
+        utility_response_required=event['utility_response_required'])
+
+
+def compare_support(seed, *, enrollment, loss_fraction, retry=False):
+    """Run both offers from the same synthetic population, with no session writes."""
+    cases = {}
+    for name, supported in [('unsupported', False), ('supported', True)]:
+        events = paired_trial(seed, enrollment=enrollment, loss_fraction=loss_fraction,
+                              utility_support=supported)
+        cases[name] = [_console_result(event) for event in events]
+    # Keep the original refusal. A new offer needs separate utility confirmation
+    # and starts from the first event's actual recovery and known failures.
+    first, second = events
+    revised = None
+    if retry and first['full_coverage'] and second['decision'] == 'abstain' and second['eligible_homes']:
+        for half_kw in range(16, 0, -1):
+            request = Request(shortage_kw=35, utility_kw=35-half_kw/2, enrollment=enrollment)
+            candidate = simulate(seed, request, prior=first)
+            if candidate['full_coverage'] and not candidate['missed'] and not candidate['reserve_violations']:
+                revised = _console_result(candidate)
+                break
+    return dict(label='[SIM]', seed=seed, enrollment=enrollment, loss_fraction=loss_fraction,
+                deadline_minutes=60, feeder_limit_kw=170, revised=revised, **cases)

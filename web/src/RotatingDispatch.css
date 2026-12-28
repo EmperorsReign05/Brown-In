@@ -1,0 +1,22 @@
+.rotation { min-width: 0; overflow-wrap: anywhere; }
+.rotation-controls, .rotation-cases {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+.rotation-controls { align-items: end; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); }
+.rotation-controls label, .rotation-controls select { min-width: 0; width: 100%; }
+.rotation-controls button { min-height: 44px; }
+.rotation-cases > div { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #f7faf8; }
+.rotation-outcome { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 14px; }
+.rotation-outcome h4 { margin: 0 0 8px; }
+.rotation-outcome p { margin-bottom: 8px; font-size: 14px; }
+.rotation-outcome th, .rotation-outcome td { padding: 8px; white-space: nowrap; }
+.rotation-outcome .unsafe { color: #973226; }
+.rotation-outcome details { margin-top: 8px; }
+.rotation-retry { margin-top: 16px; padding: 14px; background: #e4f3e8; border-radius: 8px; }
+.rotation-retry p { font-weight: 400; }
+.rotation-retry h3 { margin-top: 0; }
+.rotation [role="status"] { font-weight: 600; }
+.rotation > p:last-child { margin-bottom: 0; }

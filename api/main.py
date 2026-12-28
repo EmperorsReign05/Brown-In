@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
-from fastapi import Depends, Header, FastAPI, HTTPException
+from fastapi import Depends, Header, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
@@ -654,6 +654,14 @@ def commercial_case_evidence():
 @app.get('/evidence/two-event-matrix')
 def two_event_matrix():
     return cached_two_event_matrix()
+
+
+@app.get('/evidence/rotating-dispatch')
+def rotating_dispatch(seed: int = Query(42, ge=0, le=100000),
+                      enrollment: float = Query(.5, ge=0, le=1),
+                      loss_fraction: float = Query(0., ge=0, le=1), retry: bool = False):
+    from scenarios.recovery_dispatch import compare_support
+    return compare_support(seed, enrollment=enrollment, loss_fraction=loss_fraction, retry=retry)
 
 
 @app.get('/evidence/two-event')

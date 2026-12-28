@@ -6,6 +6,7 @@ import { FailureWalkthrough } from './FailureWalkthrough';
 import { ReviewerTour } from './ReviewerTour';
 import { Landing } from './Landing';
 import { ServiceEvidence } from './ServiceEvidence';
+import { RotatingDispatch } from './RotatingDispatch';
 import { Icon, type IconName } from './Icon';
 import { BrownInBrand } from './ProductHeader';
 import './Product.css';
@@ -200,6 +201,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
   const currentView = useRef(view);
   currentView.current = view;
   const [tour, setTour] = useState<number | null>(null);
+  const [rotationRun, setRotationRun] = useState(0);
   const currentTour = useRef(tour);
   currentTour.current = tour;
   const [menuOpen, setMenuOpen] = useState(false);
@@ -219,6 +221,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
   const expired = error === expiredSessionMessage;
   function go(next: number) {
     if (!stops[next]) { setTour(null); return; }
+    if (stops[next][1] === '[data-tour="rotating-dispatch"]') setRotationRun(run => run + 1);
     if (stops[next][1].startsWith('[data-view=')) {
       setMenuOpen(true);
     }
@@ -431,6 +434,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
   const pageSections: Record<View, [string, string, boolean][]> = {
     Operations: [
       ['feeder-overview', 'Feeder overview', true], ['event-controls', 'Plan and run an event', true],
+      ['rotating-dispatch', 'Rotating dispatch', true],
       ['delivery', 'Event delivery', true], ['command-evidence', 'Device evidence', !!state?.command_summary],
       ['utility-response', 'Utility response', !!state?.delivery?.interval_kw?.length],
       ['alternatives', 'Appliance delay', !!state?.delivery && !state.target_phase],
@@ -557,6 +561,10 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
           {state?.equipment_guard && <p className="message">[SIM] This event uses saved equipment assumptions and each home's chosen reserve, with a minimum of 30%. {state.profile_model ? 'Illustrative battery-specific efficiencies and power limits apply.' : 'Common battery efficiencies apply.'} Editing the equipment scenario now does not change this event. Households can still skip.</p>}
           {state?.recovery_unavailable && <p className="message error" role="status">Recharge projection unavailable: a participating home’s backed load or battery capacity is unknown or invalid. [SIM]</p>}
           {state?.target_phase && <p className="message">[SIM] Transformer {state.target_transformer_id}, phase {state.target_phase} is the target. Phase power is estimated from simulated mappings. Household energy includes all backed phases. Recharge is a separate phase-aware projection. The feeder-only comparison is unavailable for this event.</p>}
+          <details id="rotating-dispatch" tabIndex={-1} data-tour="rotating-dispatch" className="panel block">
+            <summary>Rotating dispatch · Compare utility support [SIM]</summary>
+            <RotatingDispatch key={rotationRun} request={api} />
+          </details>
           <section id="delivery" tabIndex={-1} data-tour="delivery" className="panel block">
             <h2>Event delivery [SIM]</h2>
             <p>Each completed 15-minute interval counts toward the 60-minute request. Recharge is tracked separately.</p>

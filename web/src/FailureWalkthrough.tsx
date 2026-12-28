@@ -2,6 +2,7 @@ import { wakeApi } from './wakeApi';
 import { useDemoHeartbeat } from './useDemoHeartbeat';
 import { Icon } from './Icon';
 import { ServiceEvidence } from './ServiceEvidence';
+import { RotatingDispatch } from './RotatingDispatch';
 import { useEffect, useRef, useState } from 'react';
 import './ReviewerTour.css';
 
@@ -146,7 +147,8 @@ export function FailureWalkthrough({apiBase, finish}: Props) {
         {busy ? 'Running simulation…' : stage === actions.length || error ? 'Start a fresh failure trial' : actions[stage]}
       </button>
       {matched !== undefined && <details><summary>Could another group cover a lost gateway?</summary>
-        <p>This separate experiment tests replacement homes during a one-hour service. Your aborted event stays closed.</p>
+        <p>Choose Compare utility support. At 50% enrolment, replacement homes can cover the lost gateways. Try 25% and rerun the comparison. Choose Test more utility support to see whether a smaller second offer works.</p>
+        <RotatingDispatch request={request} faultExample />
         <ServiceEvidence />
       </details>}
       <p className="review-note">This exercise uses emulated devices. A server restart can erase temporary sessions. Physical switching, restart recovery and grid protection need field and lab validation.</p>

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import './ReviewerTour.css';
 import { ProductHeader } from './ProductHeader';
 import { ServiceEvidence } from './ServiceEvidence';
+import { RotatingDispatch } from './RotatingDispatch';
 
 type Props = { apiBase: string; finish: () => void; fullTour: () => void; openConsole: () => void };
 type Result = Record<string, any>;
@@ -192,6 +193,10 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
           <p className="review-note">The model assigns panels to alternating trial participants. The sunny window starts one hour after reconnection and lasts two hours. Cloudy supply is 25% of sunny supply.</p>
         </> : solarUnavailable && <p role="status">Solar results are temporarily unavailable. You can continue the review.</p>}
       </div>}
+      {complete && <details>
+        <summary>Try rotating dispatch with and without utility support</summary>
+        <RotatingDispatch request={request} />
+      </details>}
       {complete && <ServiceEvidence />}
       {complete && <div className="review-business">
         <p>The proposed service pays households for measured reductions in grid demand and uses compatible equipment already in place. The DISCOM pays an aggregator to run the programme across enough homes to share the operating costs.</p>
