@@ -1,5 +1,6 @@
 .service-evidence { min-width: 0; overflow-wrap: anywhere; }
 .workspace .limits li { overflow-wrap: anywhere; }
+.workspace #scorecard p { overflow-wrap: anywhere; }
 .service-evidence h3, .service-decision h3 { margin: 18px 0 10px; font-size: 1.2rem; }
 .service-decision { border-left: 4px solid var(--green); padding: 4px 16px; background: #edf5ef; border-radius: 6px; }
 .service-decision h3 { margin-top: 10px; }
