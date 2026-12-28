@@ -1,0 +1,685 @@
+{
+  "version": "reviewer-v2",
+  "seeds": [
+    5042,
+    6042,
+    7042,
+    8042,
+    9042,
+    10042,
+    11042,
+    12042,
+    13042,
+    14042,
+    15042,
+    16042,
+    17042,
+    18042,
+    19042,
+    20042,
+    21042,
+    22042,
+    23042,
+    24042
+  ],
+  "original_seeds": [
+    42,
+    1042,
+    2042,
+    3042,
+    4042
+  ],
+  "rotation": {
+    "service_kw": 8.5,
+    "utility_kw": [
+      21.5,
+      26.5
+    ],
+    "shortages": [
+      30,
+      35
+    ],
+    "nine_kw_pairs": 18,
+    "original_pairs": 5,
+    "budget_kwh": 9.5625,
+    "covered_pairs": 20,
+    "participants": 7628,
+    "missed": 0,
+    "violations": 0,
+    "peak": 170.0,
+    "max_debt_at_deadline": 3.686287386450715e-18,
+    "min_delivered_kw": 8.816567202349967,
+    "no_utility_refusals": 20,
+    "low_enrollment_pairs": 20,
+    "low_loss_pairs": 0,
+    "loss_replacements": 519,
+    "loss_missed": 0,
+    "loss_violations": 0,
+    "loss_peak": 170.0,
+    "loss_pairs_covered": 20,
+    "loss_max_gap_kw": 0.0,
+    "near_limit_refusals": 20,
+    "mean_first_battery_kwh": 10.55998751583654,
+    "shared": {
+      "sites": 4,
+      "fee": 50,
+      "fixed": 5000.0,
+      "utility": 380.0,
+      "aggregator": 750.0,
+      "household": 387.4132193557972,
+      "break_even_events": 25.0,
+      "max_extra_per_site": 750.0,
+      "min_value": 10.882352941176471,
+      "net_per_delivered_kwh": 1.3660130718954246
+    },
+    "economics": {
+      "utility": -4420.0,
+      "aggregator": 1800.0,
+      "household": 387.4132193557972,
+      "resource_per_kw_year": 742.6572683110827,
+      "spend_per_kw_year": 1000.0,
+      "fee_floor": 125.0,
+      "fee_ceiling": 59.5,
+      "utility_value_floor": 25.0
+    }
+  },
+  "recovery": {
+    "guarded": {
+      "initial": 35.86350092484325,
+      "participants": 3296,
+      "points": [
+        {
+          "hours": 1,
+          "debt": 24.61350092484325,
+          "restored": 0,
+          "restored_pct": 0.0,
+          "energy_pct": 31.368939757375824
+        },
+        {
+          "hours": 2,
+          "debt": 20.11350092484325,
+          "restored": 0,
+          "restored_pct": 0.0,
+          "energy_pct": 43.91651566032615
+        },
+        {
+          "hours": 3,
+          "debt": 15.613500924843251,
+          "restored": 0,
+          "restored_pct": 0.0,
+          "energy_pct": 56.464091563276476
+        },
+        {
+          "hours": 4,
+          "debt": 11.113500924843251,
+          "restored": 0,
+          "restored_pct": 0.0,
+          "energy_pct": 69.0116674662268
+        }
+      ],
+      "peak": 170.0,
+      "overload": 0
+    },
+    "guarded_staggered": {
+      "initial": 35.86350092484325,
+      "participants": 3296,
+      "points": [
+        {
+          "hours": 1,
+          "debt": 18.66052742860347,
+          "restored": 0,
+          "restored_pct": 0.0,
+          "energy_pct": 47.96791460011366
+        },
+        {
+          "hours": 2,
+          "debt": 0.3838893673718491,
+          "restored": 2481,
+          "restored_pct": 75.27305825242719,
+          "energy_pct": 98.92958200545914
+        },
+        {
+          "hours": 3,
+          "debt": 0.0,
+          "restored": 3296,
+          "restored_pct": 100.0,
+          "energy_pct": 100.0
+        },
+        {
+          "hours": 4,
+          "debt": 0.0,
+          "restored": 3296,
+          "restored_pct": 100.0,
+          "energy_pct": 100.0
+        }
+      ],
+      "peak": 195.48397578611676,
+      "overload": 102
+    }
+  },
+  "comparisons": {
+    "guarded": {
+      "peak": 170.0,
+      "overload": 0,
+      "debt": 66.38067405919487,
+      "covered": 20,
+      "violations": 0,
+      "missed": 3296
+    },
+    "guarded_staggered": {
+      "peak": 195.48397578611676,
+      "overload": 42,
+      "debt": 60.448979004382416,
+      "covered": 20,
+      "violations": 0,
+      "missed": 3296
+    }
+  },
+  "interval": [
+    0.8388698745050667,
+    1.0
+  ],
+  "hard_refusals": 20,
+  "required_minutes": 60,
+  "thresholds": [
+    {
+      "first": 30,
+      "second": 35,
+      "capacity_factor": 1.0,
+      "hours": 1,
+      "tested": [
+        {
+          "enrolled": 125,
+          "passed": 0
+        },
+        {
+          "enrolled": 150,
+          "passed": 0
+        },
+        {
+          "enrolled": 175,
+          "passed": 0
+        },
+        {
+          "enrolled": 200,
+          "passed": 0
+        },
+        {
+          "enrolled": 225,
+          "passed": 3
+        },
+        {
+          "enrolled": 249,
+          "passed": 19
+        },
+        {
+          "enrolled": 250,
+          "passed": 20
+        }
+      ],
+      "boundary": 250
+    },
+    {
+      "first": 20,
+      "second": 25,
+      "capacity_factor": 1.0,
+      "hours": 1,
+      "tested": [
+        {
+          "enrolled": 125,
+          "passed": 0
+        },
+        {
+          "enrolled": 150,
+          "passed": 4
+        },
+        {
+          "enrolled": 175,
+          "passed": 19
+        },
+        {
+          "enrolled": 200,
+          "passed": 20
+        }
+      ],
+      "boundary": 200
+    },
+    {
+      "first": 40,
+      "second": 45,
+      "capacity_factor": 1.0,
+      "hours": 1,
+      "tested": [
+        {
+          "enrolled": 125,
+          "passed": 0
+        },
+        {
+          "enrolled": 150,
+          "passed": 0
+        },
+        {
+          "enrolled": 175,
+          "passed": 0
+        },
+        {
+          "enrolled": 200,
+          "passed": 0
+        },
+        {
+          "enrolled": 225,
+          "passed": 0
+        },
+        {
+          "enrolled": 250,
+          "passed": 0
+        },
+        {
+          "enrolled": 275,
+          "passed": 0
+        },
+        {
+          "enrolled": 300,
+          "passed": 5
+        },
+        {
+          "enrolled": 325,
+          "passed": 15
+        },
+        {
+          "enrolled": 350,
+          "passed": 20
+        }
+      ],
+      "boundary": 350
+    },
+    {
+      "first": 30,
+      "second": 35,
+      "capacity_factor": 0.75,
+      "hours": 1,
+      "tested": [
+        {
+          "enrolled": 125,
+          "passed": 0
+        },
+        {
+          "enrolled": 150,
+          "passed": 0
+        },
+        {
+          "enrolled": 175,
+          "passed": 0
+        },
+        {
+          "enrolled": 200,
+          "passed": 0
+        },
+        {
+          "enrolled": 225,
+          "passed": 0
+        },
+        {
+          "enrolled": 250,
+          "passed": 0
+        },
+        {
+          "enrolled": 275,
+          "passed": 2
+        },
+        {
+          "enrolled": 300,
+          "passed": 17
+        },
+        {
+          "enrolled": 325,
+          "passed": 20
+        }
+      ],
+      "boundary": 325
+    },
+    {
+      "first": 30,
+      "second": 35,
+      "capacity_factor": 0.55,
+      "hours": 1,
+      "tested": [
+        {
+          "enrolled": 125,
+          "passed": 0
+        },
+        {
+          "enrolled": 150,
+          "passed": 0
+        },
+        {
+          "enrolled": 175,
+          "passed": 0
+        },
+        {
+          "enrolled": 200,
+          "passed": 0
+        },
+        {
+          "enrolled": 225,
+          "passed": 0
+        },
+        {
+          "enrolled": 250,
+          "passed": 0
+        },
+        {
+          "enrolled": 275,
+          "passed": 0
+        },
+        {
+          "enrolled": 300,
+          "passed": 0
+        },
+        {
+          "enrolled": 325,
+          "passed": 0
+        },
+        {
+          "enrolled": 350,
+          "passed": 0
+        },
+        {
+          "enrolled": 375,
+          "passed": 0
+        },
+        {
+          "enrolled": 400,
+          "passed": 5
+        },
+        {
+          "enrolled": 425,
+          "passed": 19
+        },
+        {
+          "enrolled": 450,
+          "passed": 20
+        }
+      ],
+      "boundary": 450
+    },
+    {
+      "first": 30,
+      "second": 35,
+      "capacity_factor": 1.0,
+      "hours": 0,
+      "tested": [
+        {
+          "enrolled": 125,
+          "passed": 0
+        },
+        {
+          "enrolled": 150,
+          "passed": 0
+        },
+        {
+          "enrolled": 175,
+          "passed": 0
+        },
+        {
+          "enrolled": 200,
+          "passed": 0
+        },
+        {
+          "enrolled": 225,
+          "passed": 0
+        },
+        {
+          "enrolled": 250,
+          "passed": 3
+        },
+        {
+          "enrolled": 275,
+          "passed": 19
+        },
+        {
+          "enrolled": 300,
+          "passed": 20
+        }
+      ],
+      "boundary": 300
+    },
+    {
+      "first": 30,
+      "second": 35,
+      "capacity_factor": 1.0,
+      "hours": 2,
+      "tested": [
+        {
+          "enrolled": 125,
+          "passed": 0
+        },
+        {
+          "enrolled": 150,
+          "passed": 0
+        },
+        {
+          "enrolled": 175,
+          "passed": 0
+        },
+        {
+          "enrolled": 200,
+          "passed": 0
+        },
+        {
+          "enrolled": 225,
+          "passed": 7
+        },
+        {
+          "enrolled": 250,
+          "passed": 20
+        }
+      ],
+      "boundary": 250
+    },
+    {
+      "first": 30,
+      "second": 35,
+      "capacity_factor": 1.0,
+      "hours": 3,
+      "tested": [
+        {
+          "enrolled": 125,
+          "passed": 0
+        },
+        {
+          "enrolled": 150,
+          "passed": 0
+        },
+        {
+          "enrolled": 175,
+          "passed": 0
+        },
+        {
+          "enrolled": 200,
+          "passed": 0
+        },
+        {
+          "enrolled": 225,
+          "passed": 11
+        },
+        {
+          "enrolled": 250,
+          "passed": 20
+        }
+      ],
+      "boundary": 250
+    },
+    {
+      "first": 30,
+      "second": 35,
+      "capacity_factor": 1.0,
+      "hours": 4,
+      "tested": [
+        {
+          "enrolled": 125,
+          "passed": 0
+        },
+        {
+          "enrolled": 150,
+          "passed": 0
+        },
+        {
+          "enrolled": 175,
+          "passed": 0
+        },
+        {
+          "enrolled": 200,
+          "passed": 3
+        },
+        {
+          "enrolled": 225,
+          "passed": 18
+        },
+        {
+          "enrolled": 250,
+          "passed": 20
+        }
+      ],
+      "boundary": 250
+    }
+  ],
+  "low": {
+    "baseline": {
+      "unserved": 106.02962274733524,
+      "overload": 30,
+      "refusals": 0
+    },
+    "guarded": {
+      "unserved": 106.02962274733524,
+      "overload": 30,
+      "refusals": 10
+    },
+    "backup_constrained": {
+      "unserved": 108.34054009621349,
+      "overload": 0,
+      "refusals": 0
+    },
+    "brownin": {
+      "unserved": 108.3405400962135,
+      "overload": 0,
+      "refusals": 0
+    }
+  },
+  "affordability": {
+    "capacity": {
+      "runs": 5,
+      "full_deliveries": 5,
+      "minimum_kw": 30.43559489021847,
+      "p10_kw": 30.44240788801531,
+      "failed_conditions": [],
+      "qualifying_kw": 30.0
+    },
+    "hard_deadline": {
+      "runs": 5,
+      "full_deliveries": 5,
+      "minimum_kw": 30.43559489021847,
+      "p10_kw": 30.44240788801531,
+      "failed_conditions": [
+        "deadline"
+      ],
+      "qualifying_kw": null
+    },
+    "hard_cost_per_kw_year": null,
+    "hard_qualifying_kw": 0,
+    "assumptions": {
+      "credit_rate": 5,
+      "energy_rate": 8,
+      "wear_rate": 1,
+      "benefit_rate": 12,
+      "fee": 170,
+      "annual_events": 40,
+      "install": 10000,
+      "lifetime": 5,
+      "om": 3000,
+      "firm_kw": 30
+    },
+    "cases": [
+      {
+        "label": "Lower wear",
+        "resource": 291.28715884013315,
+        "spend": 426.6666666666667,
+        "utility": 1600.0,
+        "aggregator": 1800,
+        "household": 2261.385234796007,
+        "losing": 0,
+        "participants": 156,
+        "worst_per_event": 0.06611064344453874
+      },
+      {
+        "label": "Base case",
+        "resource": 315.3554942384422,
+        "spend": 426.6666666666667,
+        "utility": 1600.0,
+        "aggregator": 1800,
+        "household": 1539.3351728467378,
+        "losing": 0,
+        "participants": 156,
+        "worst_per_event": 0.04500181445771585
+      },
+      {
+        "label": "Double wear",
+        "resource": 363.49216503506005,
+        "spend": 426.6666666666667,
+        "utility": 1600.0,
+        "aggregator": 1800,
+        "household": 95.23504894819881,
+        "losing": 0,
+        "participants": 156,
+        "worst_per_event": 0.0027841564840700994
+      },
+      {
+        "label": "20% less paid",
+        "resource": 315.3554942384422,
+        "spend": 386.6666666666667,
+        "utility": -80.0,
+        "aggregator": 1800,
+        "household": 339.33517284673746,
+        "losing": 0,
+        "participants": 156,
+        "worst_per_event": 0.00992032064023153
+      },
+      {
+        "label": "Double wear and 20% less paid",
+        "resource": 363.49216503506005,
+        "spend": 386.6666666666667,
+        "utility": -80.0,
+        "aggregator": 1800,
+        "household": -1104.7649510518013,
+        "losing": 156,
+        "participants": 156,
+        "worst_per_event": -0.3624924486708996
+      },
+      {
+        "label": "Double fixed costs",
+        "resource": 482.0221609051088,
+        "spend": 426.6666666666667,
+        "utility": 1600.0,
+        "aggregator": -3200,
+        "household": 1539.3351728467378,
+        "losing": 0,
+        "participants": 156,
+        "worst_per_event": 0.04500181445771585
+      },
+      {
+        "label": "20 events",
+        "resource": 241.0110804525544,
+        "spend": 213.33333333333334,
+        "utility": 800.0,
+        "aggregator": -1600,
+        "household": 769.6675864233689,
+        "losing": 0,
+        "participants": 156,
+        "worst_per_event": 0.04500181445771585
+      }
+    ],
+    "seed": 1042,
+    "loss": 75.41411758136813,
+    "wear": 36.10250309746347
+  }
+}

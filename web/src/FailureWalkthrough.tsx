@@ -1,6 +1,7 @@
 import { wakeApi } from './wakeApi';
 import { useDemoHeartbeat } from './useDemoHeartbeat';
 import { Icon } from './Icon';
+import { ServiceEvidence } from './ServiceEvidence';
 import { useEffect, useRef, useState } from 'react';
 import './ReviewerTour.css';
 
@@ -144,6 +145,10 @@ export function FailureWalkthrough({apiBase, finish}: Props) {
       <button className="primary" disabled={busy} onClick={stage === actions.length || error ? reset : advance}>
         {busy ? 'Running simulation…' : stage === actions.length || error ? 'Start a fresh failure trial' : actions[stage]}
       </button>
+      {matched !== undefined && <details><summary>Could another group cover a lost gateway?</summary>
+        <p>This separate experiment tests replacement homes during a one-hour service. Your aborted event stays closed.</p>
+        <ServiceEvidence />
+      </details>}
       <p className="review-note">This exercise uses emulated devices. A server restart can erase temporary sessions. Physical switching, restart recovery and grid protection need field and lab validation.</p>
     </section>
   </main>;

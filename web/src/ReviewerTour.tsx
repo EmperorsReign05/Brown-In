@@ -4,6 +4,7 @@ import { Icon } from './Icon';
 import { useEffect, useRef, useState } from 'react';
 import './ReviewerTour.css';
 import { ProductHeader } from './ProductHeader';
+import { ServiceEvidence } from './ServiceEvidence';
 
 type Props = { apiBase: string; finish: () => void; fullTour: () => void; openConsole: () => void };
 type Result = Record<string, any>;
@@ -191,10 +192,11 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
           <p className="review-note">The model assigns panels to alternating trial participants. The sunny window starts one hour after reconnection and lasts two hours. Cloudy supply is 25% of sunny supply.</p>
         </> : solarUnavailable && <p role="status">Solar results are temporarily unavailable. You can continue the review.</p>}
       </div>}
+      {complete && <ServiceEvidence />}
       {complete && <div className="review-business">
         <p>The proposed service pays households for measured reductions in grid demand and uses compatible equipment already in place. The DISCOM pays an aggregator to run the programme across enough homes to share the operating costs.</p>
         <div className="review-summary review-business-summary">
-          <div><h3>Shared-infrastructure programme</h3>
+          <div><h3>Original 30 kW programme without a binding recharge deadline</h3>
             {sharedCase ? <>
               <p>{sharedCase.all_positive ? 'All three groups gain under the model assumptions.' : 'At least one group loses under the model assumptions.'}</p>
               <ul aria-label="Modelled annual net by group">

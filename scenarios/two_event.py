@@ -6,9 +6,46 @@ from policy import gini
 
 VERSION='two-event-v8'
 
-def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, reach=1.0, phase_target=None, unknown_phase_fraction=0, unknown_battery_fraction=0, mid_event_loss_fraction=0, recovery_slots=4, outage_model=False):
-    if not isinstance(recovery_slots,int) or isinstance(recovery_slots,bool) or not 0<=recovery_slots<=8:
-        raise ValueError('Recovery must be between zero and eight 15-minute intervals')
+def dispatch_plan(candidates, powers, target, *, guarded=False):
+    """Use the current eligible pool only. Guard against losing its largest contributor."""
+    available = sum(powers[i] for i in candidates)
+    allowance = max((powers[i] for i in candidates), default=0.) if guarded else 0.
+    selected, offered = [], 0.
+    largest = 0.
+    for i in candidates:
+        if offered - largest + (1e-9 if guarded else 0.) >= target:
+            break
+        selected.append(i)
+        offered += powers[i]
+        if guarded:
+            largest = max(largest, powers[i])
+    reason = None
+    if guarded and available + 1e-9 < target:
+        reason = 'insufficient_capacity'
+    elif guarded and available - allowance + 1e-9 < target:
+        reason = 'insufficient_fault_margin'
+    if reason:
+        selected, offered = [], 0.
+    return selected, offered, {
+        'eligible_homes': len(candidates), 'available_kw': available,
+        'fault_allowance_kw': allowance, 'available_after_fault_kw': available - allowance,
+        'capacity_gap_kw': max(0., target - available),
+        'guarded_gap_kw': max(0., target - available + allowance),
+        'reason': reason,
+    }
+
+
+def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, reach=1.0, phase_target=None, unknown_phase_fraction=0, unknown_battery_fraction=0, mid_event_loss_fraction=0, recovery_slots=4, outage_model=False, *, evidence=False, require_restoration=False, paired_commitment=False, first_target_kw=None, required_minutes=None, guarded_only=False):
+    """The optional offline evidence arms leave the public v8 comparison unchanged."""
+    if not evidence and (require_restoration or paired_commitment or first_target_kw is not None or required_minutes is not None or guarded_only):
+        raise ValueError('Commitment checks require evidence mode')
+    max_slots = 16 if evidence else 8
+    if not isinstance(recovery_slots,int) or isinstance(recovery_slots,bool) or not 0<=recovery_slots<=max_slots:
+        raise ValueError(f'Recovery must be between zero and {max_slots} 15-minute intervals')
+    if first_target_kw is not None and (not np.isfinite(first_target_kw) or first_target_kw <= 0):
+        raise ValueError('The first target must be positive and finite')
+    if required_minutes is not None and required_minutes not in (15, 30, 60, 120, 180, 240):
+        raise ValueError('Unsupported household deadline')
     p=P(seed=seed,enrol=enrollment); rng=np.random.default_rng(seed); sample=homes(rng,p)
     soc0=np.clip(rng.normal(.8,.08,p.n_homes),.35,1).tolist()
     loads=(sample['base']*sample['phi']).tolist(); caps=(sample['cap']*capacity_factor).tolist()
@@ -19,7 +56,8 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
     battery_known=(rng.random(p.n_homes)>=unknown_battery_fraction).tolist()
     fails_mid_event=(rng.random(p.n_homes)<mid_event_loss_fraction).tolist()
     shares=[{label:1.0} if known[i] else {} for i,label in enumerate(phase_labels)]
-    shortage=([10.0,10.0+solar_drop_kw] if phase_target else [30.0,30.0+solar_drop_kw])
+    first_target = first_target_kw if first_target_kw is not None else (10. if phase_target else 30.)
+    shortage = [first_target, first_target + solar_drop_kw]
     # For a phase trip use true synthetic assignments, even when the controller
     # lacks a mapping. All sampled households are assumed to own backup.
     exposed = [i for i, label in enumerate(phase_labels) if phase_target is None or label == phase_target]
@@ -28,24 +66,88 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
     phase_baseline=[{'A':58.+min(slot,3),'B':45.+min(slot,3),'C':40.+min(slot,3)} for slot in range(recovery_slots)]
     phase_limits={'A':60.,'B':60.,'C':60.}
     rows=[]
-    for policy in ('baseline','naive','brownin'):
+    policies = ('baseline', 'naive', 'brownin')
+    if evidence:
+        policies += ('guarded', 'guarded_staggered', 'backup_constrained')
+    if guarded_only:
+        policies = ('guarded',)
+    powers = [load * (shares[i].get(phase_target, 0) if phase_target else 1.)
+              for i, load in enumerate(loads)]
+    for policy in policies:
+        guarded = policy in ('guarded', 'guarded_staggered')
+        charge_policy = {'guarded_staggered': 'staggered', 'guarded': 'feeder_aware',
+                         'brownin': 'feeder_aware', 'backup_constrained': 'feeder_aware'}.get(policy, 'immediate')
         soc=soc0.copy(); turns=[0]*p.n_homes; debt=[0.]*p.n_homes; results=[]; timeline=[]; grid=0.; peak=None; deadline_missed=None; released=0
+        first_dispatch = []
+        first_declined = False
+        overload_minutes = 0
+        # Physical phase assignments are available only for simulated outcome accounting.
+        charge_shares = ([{label: 1.} for label in phase_labels]
+                         if evidence and outage_model and phase_target else shares)
+
+        def recharge(balance, slot, mode):
+            if phase_target:
+                draws = phase_charge_interval(balance, loads, charge_shares, mode, slot, phase_baseline[slot], phase_limits)
+                return sum(draws.values()), {key: phase_baseline[slot][key] + draws[key] for key in phase_limits}
+            draw = charge_interval(balance, loads, mode, slot, baseline[slot], limit)
+            return draw, None
+
+        def eligible(i, charge):
+            return (battery_known[i] and caps[i] > 0 and
+                    charge - p.soc_est_sigma - loads[i] / (p.eta_inv * caps[i]) > p.floor
+                    and turns[i] < p.turn_cap)
+
         for event_no,target in enumerate(shortage):
             candidates=[i for i in range(p.n_homes) if enrolled[i] and not medical[i] and reachable[i] and (event_no == 0 or not fails_mid_event[i]) and (not phase_target or shares[i].get(phase_target,0)>0)]
-            if policy=='brownin':
-                candidates=[i for i in candidates if battery_known[i] and soc[i]-.07-loads[i]/(.85*caps[i])>.3 and turns[i]<p.turn_cap]
+            if policy=='brownin' or guarded:
+                candidates=[i for i in candidates if eligible(i, soc[i])]
                 candidates.sort(key=lambda i:(turns[i],i))
             elif policy=='naive':
                 candidates=[i for i in candidates if soc[i]>0]
                 candidates.sort(key=lambda i:(-caps[i],i))
             else: candidates=[]
-            selected=[]; offered=0.
-            for i in candidates:
-                if offered>=target: break
-                selected.append(i);offered+=loads[i]*(shares[i].get(phase_target,0) if phase_target else 1.)
+            selected, offered, decision = dispatch_plan(candidates, powers, target, guarded=guarded)
+            if guarded:
+                if event_no and paired_commitment and first_declined:
+                    decision['reason'] = 'paired_service_declined'
+                if not decision['reason'] and (require_restoration or required_minutes is not None or (paired_commitment and not event_no)):
+                    # Project only the declared recovery window. No future fault mask is used.
+                    projected = debt.copy()
+                    for i in selected:
+                        projected[i] += loads[i] / p.eta_inv
+                    required_slots = required_minutes // 15 if required_minutes is not None else recovery_slots
+                    decision['required_minutes'] = required_minutes
+                    decision['required_debt_kwh'] = sum(projected[i] for i in selected)
+                    decision['projected_overload_minutes'] = 0
+                    for slot in range(recovery_slots):
+                        draw, phase_loads = recharge(projected, slot, charge_policy)
+                        if phase_loads:
+                            overloaded = any(load > phase_limits[key] + 1e-9 for key, load in phase_loads.items())
+                        else:
+                            overloaded = baseline[slot] + draw > limit + 1e-9
+                        if overloaded:
+                            decision['projected_overload_minutes'] += 15
+                        if slot + 1 == min(required_slots, recovery_slots):
+                            decision['required_debt_kwh'] = sum(projected[i] for i in selected)
+                    decision['projected_unrestored_kwh'] = sum(projected[i] for i in selected)
+                    if (require_restoration or required_minutes is not None) and decision['required_debt_kwh'] > 1e-9:
+                        decision['reason'] = 'restoration_unavailable'
+                    elif decision['projected_overload_minutes']:
+                        decision['reason'] = 'recharge_overload'
+                    elif paired_commitment and not event_no:
+                        ready = [i for i in candidates if eligible(i, soc[i] + (debt[i] - projected[i]) / caps[i])]
+                        _, _, next_plan = dispatch_plan(ready, powers, shortage[1], guarded=True)
+                        decision['projected_second_kw'] = next_plan['available_after_fault_kw']
+                        if next_plan['reason']:
+                            decision['reason'] = 'second_capacity_insufficient'
+                if decision['reason']:
+                    selected, offered = [], 0.
+                    if not event_no:
+                        first_declined = True
             unmet=0.; served=0.; violations=set(); interval_power=[]
             unserved = 0.0
             outage_minutes = 0
+            dispatched = {} if evidence else None
             for interval in range(4):
                 power=0.
                 active=[i for i in selected if not (event_no==0 and interval>=2 and fails_mid_event[i])]
@@ -53,6 +155,8 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
                 for i in active:
                     available=max(0., (soc[i] - (p.cutoff if outage_model else 0.0))*caps[i])
                     battery=min(loads[i]*.25/.85,available)
+                    if evidence:
+                        dispatched[i] = dispatched.get(i, 0.) + battery
                     soc[i]-=battery/caps[i];debt[i]+=battery;power+=battery*.85/.25*(shares[i].get(phase_target,0) if phase_target else 1.)
                     if soc[i]<.3-1e-9: violations.add(i)
                 # Trip the affected scope for this interval if dispatch falls
@@ -65,6 +169,8 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
                         outage_minutes += 15
                         active_homes = set(active)
                         backup_kwh = power * p.step_h
+                        if evidence and phase_target:
+                            backup_kwh = sum(loads[i] * p.step_h for i in active)
                         for i in exposed:
                             if i in active_homes:
                                 continue
@@ -87,22 +193,34 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
                 'delivered_kwh':served,'min_interval_kw':min(interval_power),'shortfall_minutes':15*sum(power+1e-9<target for power in interval_power),'unmet_reduction_kwh':unmet,'reserve_violations':len(violations),
                 'min_soc':min(soc),'household_unserved_kwh':unserved if outage_model else None,
                 'outage_minutes':outage_minutes if outage_model else None})
+            if evidence:
+                results[-1].update(decision=decision, action='dispatch' if selected else
+                                   ('abstain' if guarded else 'idle'),
+                                   utility_response_required=bool(unmet > 1e-9),
+                                   dispatch_battery_kwh=sum(dispatched.values()),
+                                   dispatch_credit_kwh=0. if not selected else served)
+                if not event_no:
+                    first_dispatch = [{'home':i,'battery_kwh':energy,'delivered_kwh':energy*p.eta_inv}
+                                      for i,energy in dispatched.items()]
             if event_no==0:
                 before=debt.copy()
+                checkpoints = []
+                if guarded and first_declined:
+                    charge_policy = 'immediate'
                 for slot,base in enumerate(baseline):
-                    if phase_target:
-                        draws=({'A':0.,'B':0.,'C':0.} if policy=='baseline' and not outage_model else
-                            phase_charge_interval(debt,loads,shares,'immediate' if policy!='brownin' else 'feeder_aware',slot,phase_baseline[slot],phase_limits))
-                        draw=sum(draws.values())
-                        phase_loads={key:phase_baseline[slot][key]+draws[key] for key in phase_limits}
-                        if policy!='baseline' or outage_model: peak=max(peak or 0,max(phase_loads.values()))
-                        network_kw=None
-                    else:
-                        draw=0. if policy=='baseline' and not outage_model else charge_interval(debt,loads,'immediate' if policy!='brownin' else 'feeder_aware',slot,base,limit)
-                        network_kw=base+draw; phase_loads=None
-                        if policy!='baseline' or outage_model: peak=max(peak or 0,network_kw)
+                    draw, phase_loads = recharge(debt, slot, charge_policy)
+                    network_kw = None if phase_target else base+draw
+                    load = max(phase_loads.values()) if phase_target else network_kw
+                    if evidence or policy!='baseline' or outage_model:
+                        peak=max(peak or 0,load)
+                    if load > (60. if phase_target else limit) + 1e-9:
+                        overload_minutes += 15
                     grid+=draw*.25
                     if slot==3: deadline_missed=sum(debt[i]>1e-9 for i in selected)
+                    if evidence and (slot + 1) % 4 == 0:
+                        checkpoints.append(dict(hours=(slot+1)//4, debt_kwh=sum(debt),
+                                                restored_homes=sum(debt[i] <= 1e-9 for i in selected),
+                                                participants=len(selected)))
                     timeline.append({'stage':'recharge','minute_end':60+15*(slot+1),
                         'request_kw':None,'delivered_kw':None,'gap_kw':None,
                         'charging_kw':draw,'network_kw':network_kw,'phase_loads_kw':phase_loads,'debt_kwh':sum(debt)})
@@ -110,11 +228,23 @@ def experiment(seed=42, enrollment=.5, solar_drop_kw=5, capacity_factor=1.0, rea
                 # no recharge occurs during it. First-event debt outstanding at
                 # its start therefore remains outstanding at the deadline.
                 if recovery_slots<4: deadline_missed=sum(debt[i]>1e-9 for i in selected)
+                if evidence:
+                    for item in first_dispatch:
+                        i = item['home']
+                        item['restored_kwh'] = before[i] - debt[i]
+                        item['remaining_kwh'] = debt[i]
+                    recovery_debt = sum(debt)
                 for i in range(p.n_homes): soc[i]=min(1.,soc[i]+(before[i]-debt[i])/caps[i])
         pool=[turns[i] for i in range(p.n_homes) if enrolled[i] and not medical[i]]
         rows.append({'policy':policy,'events':results,'recharge_grid_kwh':grid,'recharge_peak_kw':peak,
                      'one_hour_deadline_misses':deadline_missed,'mid_event_releases':released,'turn_gini':gini(pool) if pool else 0.0,
                      'max_turns':max(turns,default=0),'debt_after_second_kwh':sum(debt),'timeline':timeline})
+        if evidence:
+            rows[-1].update(recovery_policy=charge_policy, post_trip=bool(results[0]['outage_minutes']),
+                            overload_minutes=overload_minutes, recovery_debt_kwh=recovery_debt,
+                            first_dispatch=first_dispatch, final_soc=soc, checkpoints=checkpoints,
+                            required_minutes=required_minutes,
+                            utility_response_required=bool(overload_minutes or any(e['utility_response_required'] for e in results)))
     return {'label':'[SIM]','model_version':VERSION,'seed':seed,'enrollment':enrollment,
             'solar_drop_kw':solar_drop_kw,'capacity_factor':capacity_factor,'reach':reach,'phase_target':phase_target,
             'unknown_phase_homes':sum(not value for value in known) if phase_target else None,

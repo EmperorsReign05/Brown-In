@@ -31,6 +31,7 @@ export const stops = [
   ['Audit & Limits', '[data-tour="replay"]', 'Can we reproduce this event?', 'Click Verify replay. BrownIn repeats the saved actions in a separate simulation using the original starting state.'],
   ['Audit & Limits', '[data-tour="proof"]', 'Compare both runs', 'A match means the same inputs and actions reproduced these simulated results. Download the replay file if you want to recheck it later. Physical performance still needs independent tests.'],
   ['Audit & Limits', '[data-tour="business-case"]', 'Who pays and when could it work?', 'Click Calculate illustrative economics, then compare the annual net for the DISCOM, the aggregator and households. Open Edit financial assumptions to test different costs. The Quick walkthrough also shows a separate case that uses existing equipment.'],
+  ['Audit & Limits', '[data-tour="service-evidence"]', 'When should BrownIn decline?', 'Compare the four-hour recovery curves. Follow the one-hour deadline, then open the enrolment and cost comparisons. The smaller rotating offer needs the utility to cover the rest. These separate simulations leave your event unchanged.'],
   ['Audit & Limits', '[data-tour="pilot-path"]', 'What would a utility need before a pilot?', 'Start with authorized feeder data and a baseline, then independently test the specific equipment in a lab. A utility-approved pilot would need consent, metering, a fallback and clear stop criteria.'],
   ['Audit & Limits', '.limits', 'Understand the limits', 'The homes, controls and results are simulated. The evidence can show that a scenario is reproducible. Real safety, reliability and commercial value depend on field data and testing.'],
 ] as const;
@@ -63,7 +64,7 @@ export function Walkthrough({ index, hint, action, busy, move, exit }: Props) {
     '[data-tour="outage-result"]', '[data-tour="faults"]',
     '[data-tour="receipts"]', '[data-tour="proof"]', '.limits',
     '[data-tour="delivery"]', '[data-tour="utility-response"]', '[data-tour="solar-lab"]',
-    '[data-tour="second-shortage"]', '[data-tour="business-case"]', '[data-tour="pilot-path"]',
+    '[data-tour="second-shortage"]', '[data-tour="business-case"]', '[data-tour="pilot-path"]', '[data-tour="service-evidence"]',
   ].includes(selector) || (selector === '.phone' && narrow);
   useLayoutEffect(() => {
     setTarget(document.querySelector<HTMLElement>(selector));

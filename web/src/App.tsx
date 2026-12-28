@@ -5,6 +5,7 @@ import './App.css';
 import { FailureWalkthrough } from './FailureWalkthrough';
 import { ReviewerTour } from './ReviewerTour';
 import { Landing } from './Landing';
+import { ServiceEvidence } from './ServiceEvidence';
 import { Icon, type IconName } from './Icon';
 import { BrownInBrand } from './ProductHeader';
 import './Product.css';
@@ -446,6 +447,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
     'Field Work': [['commission', 'Commissioning', true], ['faults', 'Fault queue', true]],
     'Audit & Limits': [
       ['proof', 'Event replay', true], ['safety-case', 'Safety case', true], ['business-case', 'Business case', finished],
+      ['service-evidence', 'Recovery and service limits', true],
       ['scenario-matrix', 'Scenario matrix', true], ['two-event', 'Two-shortage comparison', true],
       ['matched-evidence', 'Monthly comparisons', true], ['fairness', 'Fairness', true],
       ['receipts', 'Receipts', true], ['scorecard', 'Readiness scorecard', true], ['pilot-path', 'Pilot requirements', true],
@@ -642,6 +644,10 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
           </section>
           <section id="safety-case" tabIndex={-1} className="panel block"><div className="section-title"><h2>Safety Case + Replay [SIM]</h2><button disabled={!data.safety} onClick={() => download(data.safety, `${eventId}-safety-case.json`)}>Download JSON</button></div>{data.safety ? <><dl className="exclusions">{['seed', 'forecast_deficit_kw', 'confirmed_relief_kw', 'recommended_action', 'min_soc_margin', 'unknown_charge_readings', 'max_turns_after', 'failsafe_releases'].map(k => <div key={k}><dt>{k.replaceAll('_', ' ')}</dt><dd>{typeof data.safety[k] === 'number' ? number(data.safety[k], 3) : data.safety[k] ?? 'No dispatch yet'}</dd></div>)}</dl><details><summary>Full SQLite evidence & replay log</summary><pre>{JSON.stringify(data.safety, null, 2)}</pre></details>{state?.rebound && <Recovery model={state.rebound} />}</> : <p className="empty">Create and propose an event in Operations to generate its safety case.</p>}</section>
           {eventId && ['closed','aborted'].includes(state?.status) && <BusinessCase key={eventId} eventId={eventId} />}
+          <section className="panel block" id="service-evidence" tabIndex={-1} data-tour="service-evidence">
+            <h2>Recovery and service limits [SIM]</h2>
+            <ServiceEvidence expanded={tourTarget === '[data-tour="service-evidence"]'} />
+          </section>
           <EvidenceMatrix />
           <TwoEventEvidence />
           <MatchedEvidence />

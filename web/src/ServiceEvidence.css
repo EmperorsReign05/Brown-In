@@ -1,0 +1,24 @@
+.service-evidence { min-width: 0; overflow-wrap: anywhere; }
+.workspace .limits li { overflow-wrap: anywhere; }
+.service-evidence h3, .service-decision h3 { margin: 18px 0 10px; font-size: 1.2rem; }
+.service-decision { border-left: 4px solid var(--green); padding: 4px 16px; background: #edf5ef; border-radius: 6px; }
+.service-decision h3 { margin-top: 10px; }
+.service-decision p { color: #234e40; margin-bottom: 12px; }
+.service-evidence details { border-top: 1px solid var(--line); padding-block: 12px; margin-top: 10px; }
+.service-evidence summary { padding-block: 10px; color: var(--green); }
+.service-evidence .table-wrap { margin-bottom: 16px; }
+.service-evidence table { font-size: 14px; }
+.service-evidence td, .service-evidence th { padding: 10px 8px; }
+.service-evidence td { white-space: nowrap; }
+.service-evidence .service-note { font-size: 13px; margin: 12px 0 0; }
+.service-chart { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-bottom: 16px; }
+.service-chart svg { flex: 1 1 360px; min-width: 0; max-width: 520px; fill: #365b49; font-size: 14px; }
+.service-chart p { font-size: 14px; }
+.landing .service-evidence { grid-column: 1 / -1; }
+.landing .landing-evidence { display: block; }
+.landing .landing-evidence .product-link { margin-top: 16px; }
+@media (max-width: 600px) {
+  .service-evidence table { font-size: 12px; }
+  .service-evidence td, .service-evidence th { padding: 8px 5px; }
+  .service-evidence .service-decision { padding-inline: 12px; }
+}
