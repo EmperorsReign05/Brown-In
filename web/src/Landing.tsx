@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import './Landing.css';
 import { ProductHeader } from './ProductHeader';
 
-type Props = { openConsole: () => void; startTour: () => void; startReview: () => void; startFailure: () => void; openEvidence: () => void };
+type Props = { openConsole: () => void; startTour: () => void; startReview: () => void; startFailure: () => void; openEvidence: () => void; openDivision: () => void };
 
 function EvidencePreview({openEvidence}: {openEvidence: () => void}) {
   useEffect(() => {
@@ -69,9 +69,10 @@ function Explainer() {
   </>;
 }
 
-export function Landing({openConsole, startTour, startReview, startFailure, openEvidence}: Props) {
+export function Landing({openConsole, startTour, startReview, startFailure, openEvidence, openDivision}: Props) {
   return <div className="landing">
     <ProductHeader home={() => window.scrollTo(0, 0)} current="Overview">
+      <button className="product-link" onClick={openDivision}>Division business case</button>
       <button className="product-link" onClick={openConsole}>Operations console <Icon name="right" /></button>
     </ProductHeader>
     <main>

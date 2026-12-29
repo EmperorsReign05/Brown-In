@@ -1,5 +1,5 @@
 import { wakeApi } from './wakeApi';
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import './App.css';
 import { FailureWalkthrough } from './FailureWalkthrough';
@@ -13,6 +13,7 @@ import './Product.css';
 import { stops, tourActions, Walkthrough } from './Walkthrough';
 
 const API = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000';
+const DivisionScreen = lazy(() => import('./DivisionScreen').then(module => ({ default: module.DivisionScreen })));
 type Data = Record<string, any>;
 type View = 'Operations' | 'Households' | 'Field Work' | 'Audit & Limits';
 const views: View[] = ['Operations', 'Households', 'Field Work', 'Audit & Limits'];
@@ -111,7 +112,7 @@ async function api(path: string, body?: Data, token?: string) {
   return result;
 }
 
-const entries = ['landing', 'console', 'tour', 'review', 'failure', 'audit'] as const;
+const entries = ['landing', 'console', 'tour', 'review', 'failure', 'audit', 'division'] as const;
 type Entry = typeof entries[number];
 
 function currentEntry(): Entry {
@@ -189,14 +190,19 @@ export default function App() {
   const startTour = () => openWorkspace('tour');
   const startReview = () => navigate('review');
   const startFailure = () => navigate('failure');
+  const openDivision = () => navigate('division');
+  const openAudit = () => openWorkspace('audit');
   const status = opening && <div className="startup-notice" role="status">{opening}</div>;
   if (entry === 'failure') return <FailureWalkthrough apiBase={API} finish={home} />;
+  if (entry === 'division') return <>{status}<Suspense fallback={<p role="status">Loading division business case…</p>}>
+    <DivisionScreen apiBase={API} home={home} openAudit={openAudit} />
+  </Suspense></>;
   if (entry === 'review') return <>{status}<ReviewerTour apiBase={API} finish={home} fullTour={startTour} openConsole={openConsole} /></>;
-  if (entry === 'landing') return <>{status}<Landing startFailure={startFailure} startReview={startReview} openConsole={openConsole} startTour={startTour} openEvidence={() => openWorkspace('audit')} /></>;
-  return <Console initialSnapshot={initialSnapshot} key={entry} startGuide={entry === 'tour'} initialView={entry === 'audit' ? 'Audit & Limits' : 'Operations'} onHome={home} onReview={startReview} onFailure={startFailure} />;
+  if (entry === 'landing') return <>{status}<Landing startFailure={startFailure} startReview={startReview} openConsole={openConsole} startTour={startTour} openEvidence={openAudit} openDivision={openDivision} /></>;
+  return <Console initialSnapshot={initialSnapshot} key={entry} startGuide={entry === 'tour'} initialView={entry === 'audit' ? 'Audit & Limits' : 'Operations'} onHome={home} onReview={startReview} onFailure={startFailure} onDivision={openDivision} />;
 }
 
-function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, onFailure }: { initialSnapshot?: Snapshot; startGuide: boolean; initialView: View; onHome: () => void; onReview: () => void; onFailure: () => void }) {
+function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, onFailure, onDivision }: { initialSnapshot?: Snapshot; startGuide: boolean; initialView: View; onHome: () => void; onReview: () => void; onFailure: () => void; onDivision: () => void }) {
   const [view, setView] = useState<View>(initialView);
   const currentView = useRef(view);
   currentView.current = view;
@@ -636,6 +642,10 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
           </>}
         </section><section id="faults" tabIndex={-1} data-tour="faults" className="panel block"><h2>Fault Queue</h2><p>Urgent repair tickets · synthetic gateway faults</p>{!data.faults.length ? <p className="empty">No gateway-loss tickets. Inject a fault in Operations to exercise the repair queue.</p> : <div className="table-wrap"><table><thead><tr><th>Home</th><th>Priority</th><th>Relay status</th><th>Repair target</th></tr></thead><tbody>{data.faults.map((t: Data) => <tr key={t.id}><td>{t.home_id}</td><td>{t.status}</td><td>{t.relay_state.toUpperCase()} (Fail-safe)</td><td>{t.repair_within_hours}h · {new Date(t.due_ts * 1000).toLocaleString()}</td></tr>)}</tbody></table></div>}</section></>}
         {view === 'Audit & Limits' && <>
+          <section className="panel block"><div className="section-title"><h2>Division procurement</h2>
+            <button onClick={onDivision}>Open division business case <Icon name="right" /></button></div>
+            <p>Review matched restoration, household settlement and a utility’s full cost before offering a licence.</p>
+          </section>
           <section className="panel block" id="proof" tabIndex={-1} data-tour="proof"><h2>Can we reproduce this event?</h2>
             <p>Run the same operator actions on a fresh copy of the starting feeder. Your live event and household credits stay as they are.</p>
             <div className="inline-actions"><button data-tour="replay" disabled={busy || !['closed','aborted'].includes(state?.status)} onClick={() => act(async () => {

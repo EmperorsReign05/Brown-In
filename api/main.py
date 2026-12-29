@@ -20,6 +20,7 @@ from auth import issue_demo_token, read_only_token
 from api import controller as c
 from api import replay as evidence_replay
 from api.battery_profiles import BatteryType
+from api.division_screen import DivisionInputs, screen as division_screen
 
 app=FastAPI(title='BrownIn [SIM] API')
 init_db()
@@ -31,7 +32,8 @@ def public_read_only():
 @app.middleware('http')
 async def public_demo_guard(request, call_next):
     # This public mode is a read-only fallback, not authentication or isolation.
-    safe_post_paths={'/battery/compare','/battery/rooftop-comparison','/sim/run','/auth/demo'}
+    safe_post_paths={'/battery/compare','/battery/rooftop-comparison','/sim/run','/auth/demo',
+                     '/evidence/division-business'}
     path=request.url.path
     session_token=request.headers.get('X-BrownIn-Session')
     isolated=os.getenv('BROWNIN_ISOLATED_DEMO','0') == '1'
@@ -649,6 +651,28 @@ def cached_two_event_matrix():
 def commercial_case_evidence():
     from api.commercial_case import commercial_comparison
     return commercial_comparison()
+
+
+@app.get('/evidence/portfolio')
+def portfolio_evidence():
+    from verification import source_fingerprint
+    snapshot = Path(__file__).resolve().parents[1] / 'scenarios' / 'portfolio-evidence.json'
+    if snapshot.is_file():
+        data = json.loads(snapshot.read_text(encoding='utf-8'))
+        if data.get('source_fingerprint') == source_fingerprint():
+            return data
+    from scenarios.portfolio import build
+    return build()
+
+
+@app.get('/evidence/division-business')
+def division_business_defaults():
+    return division_screen(DivisionInputs())
+
+
+@app.post('/evidence/division-business')
+def division_business_sensitivity(payload: DivisionInputs):
+    return division_screen(payload)
 
 
 @app.get('/evidence/two-event-matrix')
