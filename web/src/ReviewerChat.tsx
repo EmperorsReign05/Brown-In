@@ -39,6 +39,14 @@ export function ReviewerChat() {
   const host = useRef<HTMLDivElement>(null);
   const [dismissed, setDismissed] = useState(false);
   useEffect(() => {
+    function hideAfterScroll() {
+      if (window.scrollY > 100) setDismissed(true);
+    }
+    hideAfterScroll();
+    window.addEventListener('scroll', hideAfterScroll, { passive: true });
+    return () => window.removeEventListener('scroll', hideAfterScroll);
+  }, []);
+  useEffect(() => {
     const target = host.current!;
     const controller = new AbortController();
     let chat: Awaited<ReturnType<Webchat['mount']>> | undefined;

@@ -1,5 +1,5 @@
 import { wakeApi } from './wakeApi';
-import { ServiceEvidence } from './ServiceEvidence';
+import type { Replay } from './DivisionScreen';
 import { Icon, type IconName } from './Icon';
 import { useEffect, useRef, useState } from 'react';
 import './Landing.css';
@@ -7,16 +7,39 @@ import { ProductHeader } from './ProductHeader';
 
 type Props = { openConsole: () => void; startTour: () => void; startReview: () => void; startFailure: () => void; openEvidence: () => void; openDivision: () => void };
 
-function EvidencePreview({openEvidence}: {openEvidence: () => void}) {
+function BusinessPlan({openDivision}: {openDivision: () => void}) {
+  const [replay, setReplay] = useState<Replay>();
   useEffect(() => {
     const base = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000';
-    void wakeApi(base).catch(() => {});
+    let active = true;
+    void wakeApi(base)
+      .then(() => import('./DivisionScreen'))
+      .then(({readPortfolio}) => readPortfolio(base))
+      .then(data => { if (active) setReplay(data); })
+      .catch(() => { if (active) setReplay(undefined); });
+    return () => { active = false; };
   }, []);
-  return <section className="landing-evidence" aria-labelledby="evidence-heading">
-    <span className="surface-label">Simulated evidence · 20 matched seeds</span>
-    <h2 id="evidence-heading">What can BrownIn safely offer?</h2>
-    <ServiceEvidence />
-    <button className="product-link" onClick={openEvidence}>Explore the full comparison <Icon name="right" /></button>
+  const upgrade = replay?.recovery_upgrade;
+  const result = upgrade?.policies.charge_only;
+  return <section className="landing-plan" aria-labelledby="plan-heading">
+    <h2 id="plan-heading">Who pays for smarter charging?</h2>
+    <p>After a power cut, hundreds of batteries can start charging at once. BrownIn helps a distribution utility decide which homes can wait and which need to charge now.</p>
+    <ol className="plan-flow">
+      <li><Icon name="operations" /><h3>Utility commissions a pilot</h3>
+        <p>Under the proposed contract, the utility pays BrownIn to connect its software to compatible chargers on busy feeders.</p></li>
+      <li><Icon name="households" /><h3>BrownIn schedules charging</h3>
+        <p>Homes opt in and specify their backup needs. BrownIn shifts flexible charging into quieter periods and protects recovery deadlines.</p></li>
+      <li><Icon name="audit" /><h3>Utility checks the savings</h3>
+        <p>The utility renews the software licence and support only if measured savings outweigh the extra cost over staggered charging.</p></li>
+    </ol>
+    <div className="plan-proof">
+      <div>
+        <h3>Why choose BrownIn over a timer?</h3>
+        {replay && upgrade && result && result.total_missed_deadlines === 0 && upgrade.policies.staggered.total_missed_deadlines === 0 ? <p>Across {replay.settings.held_out_windows} simulations, BrownIn needed <strong>{result.avoided_overload_kwh.toFixed(2)} kWh less utility support</strong> than staggered charging. Both used the same {upgrade.affected_devices} modeled charger upgrades and met every deadline.</p>
+          : <p>A timer spreads charging out. BrownIn checks how much room each part of the network has and moves charging only when homes can still recover on time.</p>}
+      </div>
+      <button onClick={openDivision}>Explore the business case <Icon name="right" /></button>
+    </div>
   </section>;
 }
 
@@ -80,7 +103,7 @@ export function Landing({openConsole, startTour, startReview, startFailure, open
         <div>
           <span className="surface-label">Distribution grid simulation</span>
           <h1>Use home batteries to ease local power shortages.</h1>
-          <p>When a neighbourhood line is short of power, willing homes can briefly run some appliances on their own batteries. BrownIn helps an operator decide whether enough homes can help and when they can recharge.</p>
+          <p>Willing homes can briefly run appliances on battery power. BrownIn helps utilities coordinate their return to the grid to reduce the risk of a second peak.</p>
           <div className="landing-actions">
             <a className="primary landing-start" href="#walkthroughs" onClick={() => document.getElementById('workspace-routes')?.focus({ preventScroll: true })}>Walkthroughs <Icon name="down" /></a>
             <button className="landing-start" onClick={openConsole}>Open Console <Icon name="right" /></button>
@@ -92,7 +115,7 @@ export function Landing({openConsole, startTour, startReview, startFailure, open
         <h2 tabIndex={-1} id="workspace-routes">Choose a walkthrough</h2>
         <div className="landing-routes">
           {([
-            ['quick', 'Quick walkthrough', 'Follow one shortage from the safety decision through recharge and the business case.', 'Start Quick walkthrough', startReview],
+            ['quick', 'Quick walkthrough', 'Follow one shortage from the safety decision through recharge and replay.', 'Start Quick walkthrough', startReview],
             ['guide', 'Full walkthrough', 'Explore Operations, Households, Field Work and Audit with 30 in-console steps.', 'Start full walkthrough', startTour],
             ['failure', 'Failure walkthrough', 'Test how the simulator responds when a device loses contact, readings go stale or a home withdraws consent.', 'Start failure walkthrough', startFailure],
           ] satisfies [IconName, string, string, string, () => void][]).map(([icon, title, description, action, open]) => <article key={title}>
@@ -103,7 +126,7 @@ export function Landing({openConsole, startTour, startReview, startFailure, open
           </article>)}
         </div>
       </section>
-      <EvidencePreview openEvidence={openEvidence}/>
+      <BusinessPlan openDivision={openDivision}/>
     </main>
     <footer className="landing-footer">
       <p>BrownIn uses synthetic households and emulated devices. Utility approval, verified equipment and independent field testing are required before deployment.</p>

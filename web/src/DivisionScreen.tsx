@@ -33,7 +33,7 @@ type Metrics = { peak_kw: number; mean_overload_kwh: number; mean_household_unse
   deadline_debt_kwh: number; matched_fallback_kwh: number; avoided_overload_kwh: number;
   initial_fallback_kwh: number; background_fallback_kwh: number; uncontrolled_fallback_kwh: number;
   avoided_overload_kwh_replay_ci: [number, number]; eligible_homes: number; opted_out: number };
-type Replay = {
+export type Replay = {
   settings: { total_homes: number; held_out_windows: number; feeder_limit_kw: number; transformer_limits_kw: number[] };
   policies: Record<Policy, Metrics>;
   recovery_upgrade: { affected_devices: number; policies: Pick<Record<Policy, Metrics>, 'staggered' | 'charge_only'> };
@@ -81,6 +81,10 @@ async function read<T>(base: string, path: string, body?: Record<string, number 
   return response.json();
 }
 
+export function readPortfolio(base: string) {
+  return read<Replay>(base, 'portfolio');
+}
+
 function CostTable({ lines }: {lines: Line[]}) {
   return <div className="division-table" tabIndex={0} role="region" aria-label="Cost calculation table">
     <table><thead><tr><th scope="col">Cost</th><th scope="col">Quantity</th><th scope="col">Rate</th>
@@ -105,7 +109,7 @@ export function DivisionScreen({ apiBase, home, openAudit }: {
 
   useEffect(() => {
     let active = true;
-    Promise.all([read<Business>(apiBase, 'division-business'), read<Replay>(apiBase, 'portfolio')])
+    Promise.all([read<Business>(apiBase, 'division-business'), readPortfolio(apiBase)])
       .then(([costs, evidence]) => { if (active) {
         setBusiness(costs); setReplay(evidence); setError('');
       } })

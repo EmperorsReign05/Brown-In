@@ -42,7 +42,6 @@ button.product-link:hover:not(:disabled) { background: #eaf3ed; box-shadow: none
 .review-layout progress { display: block; margin: 10px 0 24px; height: 8px; }
 .review-layout .review-result > span { display: block; font-size: 12px; font-weight: 700; color: #326451; margin-bottom: 4px; }
 .review-layout .review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 18px 4px; }
-.review-layout .review-business ul { padding-left: 16px; }
 
 .workspace .workspace-path { font-size: 12px; font-weight: 700; margin-bottom: 4px; }
 .workspace-path span { margin-inline: 5px; color: #638577; }

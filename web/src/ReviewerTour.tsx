@@ -4,10 +4,9 @@ import { Icon } from './Icon';
 import { useEffect, useRef, useState } from 'react';
 import './ReviewerTour.css';
 import { ProductHeader } from './ProductHeader';
-import { ServiceEvidence } from './ServiceEvidence';
 import { RotatingDispatch } from './RotatingDispatch';
 
-type Props = { apiBase: string; finish: () => void; fullTour: () => void; openConsole: () => void };
+type Props = { apiBase: string; finish: () => void; fullTour: () => void; openConsole: () => void; openDivision: () => void };
 type Result = Record<string, any>;
 const steps = [
   ['Can these homes help enough?', 'One part of the neighbourhood power line, called Phase A, needs 11.6 kW of relief. Relief is the power homes stop drawing from the line when they switch appliances to their batteries.', 'Check the request'],
@@ -17,29 +16,25 @@ const steps = [
   ['Recharge without adding to the strain', 'Stop the trial and compare charging all at once with charging only when the line has room.', 'Close the event'],
   ['What if it turns cloudy?', 'Compare sunny and cloudy charging for homes with and without panels. Then see what happens if another shortage arrives after an hour.', 'Compare recovery strategies'],
   ['Check whether the results repeat', 'Run the same simulated actions again and check whether they produce the same results.', 'Verify replay'],
-  ['Could this pay for itself?', 'Review a feeder service using existing equipment. See the conditions each party needs to break even.', 'Calculate annual economics'],
 ] as const;
 
 const format = (value: number) => value.toLocaleString('en-IN', {maximumFractionDigits: 2});
 
-const stages = ['Assess the shortage', 'Run the event', 'Recover and verify', 'Review the business case'];
+const stages = ['Assess the shortage', 'Run the event', 'Recover and verify'];
 
-export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
+export function ReviewerTour({apiBase, finish, fullTour, openConsole, openDivision}: Props) {
   const [results, setResults] = useState<Result[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [solar, setSolar] = useState<Result | null>(null);
   const [solarUnavailable, setSolarUnavailable] = useState(false);
-  const [commercial, setCommercial] = useState<Result | null>(null);
-  const [commercialError, setCommercialError] = useState('');
-  const [commercialLoading, setCommercialLoading] = useState(false);
   const [retryStep, setRetryStep] = useState(false);
   const session = useRef('');
   useDemoHeartbeat(apiBase, session);
   const heading = useRef<HTMLHeadingElement>(null);
   const index = results.length;
   const complete = index === steps.length;
-  const stage = index >= 7 ? 3 : index >= 4 ? 2 : index >= 2 ? 1 : 0;
+  const stage = index >= 4 ? 2 : index >= 2 ? 1 : 0;
   useEffect(() => {
     heading.current?.focus();
     window.scrollTo(0,0);
@@ -106,11 +101,7 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
           result = second.value;
           setSolar(solarResult.status === 'fulfilled' ? solarResult.value : null);
           setSolarUnavailable(solarResult.status === 'rejected');
-        } else if (index === 6) result = await post('verify-replay');
-        else {
-          result = {};
-          void loadCommercial();
-        }
+        } else result = await post('verify-replay');
       }
       setResults([...results, result]);
     } catch (e) {
@@ -122,18 +113,6 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
         : e instanceof Error ? e.message : 'Simulation unavailable.');
     } finally {
       setBusy(false);
-    }
-  }
-
-  async function loadCommercial() {
-    setCommercialLoading(true);
-    setCommercialError('');
-    try {
-      setCommercial(await request('/evidence/commercial-case', undefined, false));
-    } catch {
-      setCommercialError('Could not load the commercial comparison. Try again.');
-    } finally {
-      setCommercialLoading(false);
     }
   }
 
@@ -150,13 +129,12 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
     refusal && <><strong>Request refused.</strong> {refusal.eligible_homes} eligible homes offer {format(refusal.safely_eligible_kw)} kW. The remaining gap is <strong>{format(refusal.deficit_kw-refusal.safely_eligible_kw)} kW</strong>.</>,
     plan && <>{plan.recruited_homes} homes proposed for <strong>{format(plan.expected_relief_kw)} kW</strong>, including a planning margin.</>,
     first && <>First interval delivered <strong>{format(first.delivery.interval_kw[0])} kW</strong> on Phase A.</>,
-    fault && <><strong>Device lost, some help remains.</strong> The homes still reduced demand by <strong>{format(fault.delivery.interval_kw[1])} kW</strong>. The trial covered {fault.delivery.covered_minutes} of 30 minutes.</>,
-    closed && <><strong>{closed.rebound.policies.feeder_aware.phase_peaks_kw.A > closed.rebound.limits_kw.A ? 'Slower charging helped, but the line was still overloaded.' : 'Charging stayed within the line limit.'}</strong> Peak demand: <strong>{format(closed.rebound.policies.immediate.phase_peaks_kw.A)} kW</strong> immediately versus <strong>{format(closed.rebound.policies.feeder_aware.phase_peaks_kw.A)} kW</strong> with phase limits. The assumed limit is {format(closed.rebound.limits_kw.A)} kW. {closed.rebound.curve[0].baseline_phases_kw.A > closed.rebound.limits_kw.A && "Other demand already exceeds that limit. Charging controls alone cannot clear the overload."}</>,
+    fault && <><strong>One gateway dropped out.</strong> The homes still reduced demand by <strong>{format(fault.delivery.interval_kw[1])} kW</strong>. The trial covered {fault.delivery.covered_minutes} of 30 minutes.</>,
+    closed && <>Phase A peaked at <strong>{format(closed.rebound.policies.feeder_aware.phase_peaks_kw.A)} kW</strong> with controlled charging versus {format(closed.rebound.policies.immediate.phase_peaks_kw.A)} kW with immediate charging. {closed.rebound.policies.feeder_aware.phase_peaks_kw.A > closed.rebound.limits_kw.A ? 'The utility still needed to cover the overload.' : 'Charging stayed within the line limit.'}</>,
     second && <>For the {format(second.target_kw)} kW request, the remaining gap is <strong>{format(second.policies[0].second_shortfall_kw)} kW</strong> after immediate charging and <strong>{format(second.policies[1].second_shortfall_kw)} kW</strong> after constrained charging.</>,
     replay && <>{replay.matched ? 'Repeating the same simulated actions produced the same results.' : 'Replay differed. Review the event before relying on its results.'}</>,
   ];
 
-  const sharedCase = commercial?.cases[0];
   const weatherCases = solar?.scenarios.filter((row: Result) => ['Sunny', 'Cloudy'].includes(row.weather));
 
   return <div className="review-flow">
@@ -173,7 +151,7 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
     <section aria-labelledby="review-title">
       <p className="review-step-label">{complete ? 'Walkthrough complete' : `Step ${index + 1} of ${steps.length} · ${stages[stage]}`}</p>
       <progress value={index} max={steps.length} aria-label="Review progress" />
-      <h1 id="review-title" ref={heading} tabIndex={-1}>{complete ? 'Where BrownIn could pay off' : steps[index][0]}</h1>
+      <h1 id="review-title" ref={heading} tabIndex={-1}>{complete ? 'What happened on Phase A?' : steps[index][0]}</h1>
       {index > 0 && !complete && <div className="review-result" role="status"><span>Previous result</span>{outcomes[index-1]}</div>}
       {!complete && <p>{steps[index][1]}</p>}
       {index === 6 && <div className="review-solar">
@@ -193,83 +171,28 @@ export function ReviewerTour({apiBase, finish, fullTour, openConsole}: Props) {
           <p className="review-note">The model assigns panels to alternating trial participants. The sunny window starts one hour after reconnection and lasts two hours. Cloudy supply is 25% of sunny supply.</p>
         </> : solarUnavailable && <p role="status">Solar results are temporarily unavailable. You can continue the review.</p>}
       </div>}
-      {complete && <details>
-        <summary>Try rotating dispatch with and without utility support</summary>
-        <RotatingDispatch request={request} />
-      </details>}
-      {complete && <ServiceEvidence />}
-      {complete && <div className="review-business">
-        <p>The proposed service pays households for measured reductions in grid demand and uses compatible equipment already in place. The DISCOM pays an aggregator to run the programme across enough homes to share the operating costs.</p>
-        <div className="review-summary review-business-summary">
-          <div><h3>Original 30 kW programme without a binding recharge deadline</h3>
-            {sharedCase ? <>
-              <p>{sharedCase.all_positive ? 'All three groups gain under the model assumptions.' : 'At least one group loses under the model assumptions.'}</p>
-              <ul aria-label="Modelled annual net by group">
-                {([['DISCOM', 'utility_net'], ['Aggregator', 'aggregator_net'], ['Households combined', 'household_net']] as const).map(([label, key]) => {
-                  const net = sharedCase.annual_net[key];
-                  return <li key={key}>{label} <strong>{net < 0 ? '−' : ''}₹{format(Math.abs(net))}/year</strong></li>;
-                })}
-              </ul>
-              <p>Assumes {format(sharedCase.credited_kwh)} kWh paid per event, {sharedCase.assumptions.annual_events} events per year, and ₹{format(sharedCase.minimum_fee * sharedCase.assumptions.annual_events)} in annual fixed costs.</p>
-            </> : commercialLoading ? <p role="status">Loading the commercial case…</p> : <p>{commercialError || 'Commercial results are unavailable.'} <button onClick={loadCommercial}>Retry comparison</button></p>}
-          </div>
-        </div>
-      </div>}
       {complete && <dl className="review-summary">
         <div><dt>Safety</dt><dd>{outcomes[0]}</dd></div>
-        <div><dt>Reliability</dt><dd>{outcomes[3]} {outcomes[6]}</dd></div>
+        <div><dt>Reliability</dt><dd>{outcomes[3]}</dd></div>
         <div><dt>Recovery</dt><dd>{outcomes[4]}</dd></div>
+        <div><dt>Replay</dt><dd>{outcomes[6]}</dd></div>
       </dl>}
-      {complete && <p>A pilot must confirm repeatable delivery, operating costs and what the DISCOM would pay.</p>}
+      {complete && <p>Would a utility save more with BrownIn than with a simple timer? Compare both on the same equipment in the division study.</p>}
       {error && <p role="alert">{error}</p>}
       <div className="review-actions">
-        {complete && <button className="primary" onClick={openConsole}>Open Operations <Icon name="right" /></button>}
+        {complete && <button className="primary" onClick={openDivision}>Explore the business case <Icon name="right" /></button>}
+        {complete && <button onClick={openConsole}>Open Operations <Icon name="right" /></button>}
         <button className={complete ? 'product-link' : 'primary'} disabled={busy} onClick={complete || (error && !retryStep) ? reset : run}>
           {busy ? 'Running simulation…' : complete || (error && !retryStep) ? 'Start a fresh review' : error ? 'Retry connection' : steps[index][2]}
         </button>
       </div>
-      {complete && sharedCase?.minimum_events_to_profit != null && <section className="commercial-gates">
-        <h2>What has to be true?</h2>
-        <ul>
-          <li><strong>DISCOM:</strong> more than {format(sharedCase.utility_break_even_kwh)} kWh eligible for payment per event at the assumed fee and rates.</li>
-          <li><strong>Aggregator:</strong> at least {sharedCase.minimum_events_to_profit} paid events a year at the assumed fee and fixed costs.</li>
-          <li><strong>Households:</strong> more than ₹{format(sharedCase.household_break_even_credit)}/kWh in credit to cover pooled modelled losses and wear. Confirm compensation home by home in a pilot.</li>
-        </ul>
-        <p>Test the service against the cheapest feasible alternative at the same feeder, time and duration. If the meter cannot substantiate a reduction, the proposed pilot would exclude it from settlement.</p>
-      </section>}
-      {complete && <details>
-        <summary>Sources and measurement method</summary>
-        <p>Agree a baseline with the DISCOM before the pilot, meter the event at the point of constraint, and measure recharge separately. Record refusals and failed deliveries. The sources below support the method and design. Every rupee input on this page is a BrownIn scenario assumption.</p>
-        <ul>
-          <li><a href="https://derc.gov.in/node/88384">DERC demand-side management regulations and baseline framework</a></li>
-          <li><a href="https://www.tatapower.com/news-and-media/media-releases/tata-power-joins-hands-with-autogrid-to-expand-ai-enabled-smart-energy-management-system-in-mumbai">Tata Power Mumbai demand-response programme announcement</a></li>
-          <li><a href="https://www.energy.gov/sites/prod/files/NAPDR%20M%26V.pdf">US DOE demand-response measurement and verification methods</a></li>
-        </ul>
-      </details>}
-      {complete && <details className="commercial-case"><summary>Commercial assumptions and downside cases</summary>
-        <p>A separate 30 kW, one-hour feeder service assumes compatible inverters and existing metering. The aggregator shares software and onboarding across homes. The rates and costs below are planning assumptions for a utility study.</p>
-        {!commercial && <p>Load the comparison above to see the full results.</p>}
-        {commercial && <>
-          <p>The base case met the full request in {commercial.cases[0].simulated_full_delivery_runs} of {commercial.cases[0].runs} seeded first events. Its lowest 15-minute relief was {format(commercial.cases[0].worst_interval_kw)} kW. Revenue uses the lowest delivered energy, capped at 30 kWh. The lower-enrollment case assumes partial delivery is paid by the kWh, with no performance penalty. Recharge and wear use the highest energy drawn across those same runs.</p>
-          <p>Base assumptions: 40 events per year, ₹10,000 setup over five years and ₹3,000 annual operations and verification. The DISCOM values delivered relief at ₹12/kWh and pays ₹5/kWh in credits plus ₹170/event to the aggregator. Households pay ₹8/kWh for extra recharge losses and ₹1 per battery kWh for wear.</p>
-          <div className="commercial-results">
-            {commercial.cases.map((row: Result) => <article key={row.name}>
-              <h3>{row.name}</h3>
-              <p>{format(row.credited_kwh)} kWh credited per event · {row.assumptions.annual_events} events/year · ₹{format(row.minimum_fee * row.assumptions.annual_events)} fixed cost/year</p>
-              <dl>{[['DISCOM','utility_net'],['Aggregator','aggregator_net'],['Participating households','household_net']].map(([name,key]) => <div key={key}>
-                <dt>{name}</dt><dd>{row.annual_net[key]<0?'−':''}₹{format(Math.abs(row.annual_net[key]))}/year</dd>
-              </div>)}</dl>
-              <p><strong>{row.all_positive ? 'All three groups gain under these assumptions.' : 'At least one group loses at ₹170 per event.'}</strong></p>
-              <p>{row.minimum_fee < row.maximum_fee && row.annual_net.household_net > 0
-                ? `All three group totals are positive for fees strictly between ₹${format(row.minimum_fee)} and ₹${format(row.maximum_fee)} per event (rounded bounds).`
-                : 'No fee makes all three group totals positive under these assumptions.'}</p>
-            </article>)}
-          </div>
-          <p className="review-note">Household net is pooled. A pilot must check compensation per home, actual delivery and recharge, meter access, and whether the utility will pay the assumed value. The fixed costs exclude new hardware.</p>
-        </>}
-      </details>}
       {index > 1 && <details><summary>Review earlier results</summary>
-        <ol>{outcomes.slice(0,index-1).map((item,i) => <li key={i}>{item}</li>)}</ol>
+        <ol>{outcomes.slice(0,complete ? 6 : index-1).map((item,i) => <li key={i}>{item}</li>)}</ol>
+      </details>}
+      {complete && <details>
+        <summary>Try rotating dispatch with and without utility support</summary>
+        <p>This separate feeder simulation tests whether rotating groups can meet a one-hour recovery deadline.</p>
+        <RotatingDispatch request={request} />
       </details>}
       {complete && <p className="review-note">Operations opens a separate workspace. These walkthrough events stay in this temporary session.</p>}
     </section>

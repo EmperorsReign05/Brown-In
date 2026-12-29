@@ -15,9 +15,6 @@
 .service-chart { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin-bottom: 16px; }
 .service-chart svg { flex: 1 1 360px; min-width: 0; max-width: 520px; fill: #365b49; font-size: 14px; }
 .service-chart p { font-size: 14px; }
-.landing .service-evidence { grid-column: 1 / -1; }
-.landing .landing-evidence { display: block; }
-.landing .landing-evidence .product-link { margin-top: 16px; }
 @media (max-width: 600px) {
   .service-evidence table { font-size: 12px; }
   .service-evidence td, .service-evidence th { padding: 8px 5px; }

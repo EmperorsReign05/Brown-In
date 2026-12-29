@@ -197,7 +197,7 @@ export default function App() {
   if (entry === 'division') return <>{status}<Suspense fallback={<p role="status">Loading division business case…</p>}>
     <DivisionScreen apiBase={API} home={home} openAudit={openAudit} />
   </Suspense></>;
-  if (entry === 'review') return <>{status}<ReviewerTour apiBase={API} finish={home} fullTour={startTour} openConsole={openConsole} /></>;
+  if (entry === 'review') return <>{status}<ReviewerTour apiBase={API} finish={home} fullTour={startTour} openConsole={openConsole} openDivision={openDivision} /></>;
   if (entry === 'landing') return <>{status}<Landing startFailure={startFailure} startReview={startReview} openConsole={openConsole} startTour={startTour} openEvidence={openAudit} openDivision={openDivision} /></>;
   return <Console initialSnapshot={initialSnapshot} key={entry} startGuide={entry === 'tour'} initialView={entry === 'audit' ? 'Audit & Limits' : 'Operations'} onHome={home} onReview={startReview} onFailure={startFailure} onDivision={openDivision} />;
 }
