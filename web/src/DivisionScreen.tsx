@@ -39,7 +39,7 @@ type Replay = {
   recovery_upgrade: { affected_devices: number; policies: Pick<Record<Policy, Metrics>, 'staggered' | 'charge_only'> };
   congestion_benchmark: { pulse_minutes: number; added_kw_per_phase: number;
     pulse: { windows: unknown[]; improved_windows: number; material_windows: number; windows_with_room: number;
-      reduction_pct: number; charge_only: Metrics };
+      reduction_pct: number; charge_only: Metrics; avoided_with_room_kwh: number; baseline_with_room_kwh: number };
     sustained: { charge_only: Metrics } };
   forecast_error_sensitivity: { additional_kw_per_phase: number; avoided_overload_kwh: number; adverse_corner_avoided_kwh: number; adverse_corner_windows_worse: number }[];
   cases: { id: number; profile: string; phase: number; operator_abort_slot: number; offline_homes: number;
@@ -238,9 +238,9 @@ export function DivisionScreen({ apiBase, home, openAudit }: {
           </table></div>
           <p className="division-note"><strong>{number(upgrade.policies.charge_only.avoided_overload_kwh)} kWh less utility relief with the same upgrades.</strong>
             {' '}Both policies met every deadline. The highest feeder load stayed at {number(upgrade.policies.charge_only.peak_kw)} kW. The upgrades and utility support are hypothetical.</p>
+          <p><strong>Charging needs room to move.</strong> In {stress.pulse.windows.length} new simulations, BrownIn reduced utility relief during a {stress.pulse_minutes}-minute demand surge by {number(stress.pulse.reduction_pct)}% versus staggering. With three hours of sustained congestion, BrownIn saved {number(stress.sustained.charge_only.avoided_overload_kwh)} kWh.</p>
           <details><summary>When does BrownIn help most?</summary>
-            <p>With the same upgrades, demand rose by {stress.added_kw_per_phase} kW per phase for {stress.pulse_minutes} minutes in {stress.pulse.windows.length} new simulations. BrownIn needed less utility relief in all {stress.pulse.windows_with_room} windows with forecast spare capacity after the outage. In {stress.pulse.material_windows} windows the reduction reached at least 10% and 1 kWh.</p>
-            <p>Across all windows, the reduction was {number(stress.pulse.charge_only.avoided_overload_kwh)} kWh ({number(stress.pulse.reduction_pct)}%). When extra demand lasted the full three hours, the benefit fell to {number(stress.sustained.charge_only.avoided_overload_kwh)} kWh. Neither test establishes annual savings.</p>
+            <p>Both policies used the same upgrades and an extra {stress.added_kw_per_phase} kW per phase. All {number(stress.pulse.charge_only.avoided_overload_kwh)} kWh saved during the short surge came from {stress.pulse.windows_with_room} windows with forecast spare capacity later. Relief fell by {number(100 * stress.pulse.avoided_with_room_kwh / stress.pulse.baseline_with_room_kwh)}% across those windows. {stress.pulse.material_windows} windows saved at least 10% and 1 kWh each. Both policies met every deadline in both tests.</p>
           </details>
           <details><summary>Why do the existing chargers miss deadlines?</summary>
             <p>{model.device_limited_misses} misses occurred at the 75-minute deadline even at full charger power with unlimited grid capacity. Scheduling caused no additional misses. The higher rates were sized retrospectively for these windows.</p>
@@ -267,15 +267,17 @@ export function DivisionScreen({ apiBase, home, openAudit }: {
             link.download = 'brownin-portfolio-replay.json';
             link.click();
             window.setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-          }}>Download replay and receipt data</button> · <a href={replay.sources.load.url}>Prayas load profiles</a> · <a href={replay.sources.tariff.url}>Odisha tariff schedule</a></p>
+          }}>Download replay and receipt data</button></p>
+          <p>Published household averages shape the synthetic loads. Domestic tariff slabs inform household bills. Utility relief costs remain unknown. <a href={replay.sources.load.url}>Prayas eMARC</a> · <a href={replay.sources.tariff.url}>Odisha tariff, p. 3</a></p>
           <small className="division-fingerprint">Local evidence fingerprint {replay.source_fingerprint.slice(0, 16)}</small>
         </section>
         <section id="division-approval" className="panel division-block">
           <h2>What would change the decision?</h2>
           <ol>
-            <li><strong>Verify the network problem.</strong> TPSODL Bhanjanagar’s Panchabhuti feeder is a public metering lead. Obtain synchronized DT and phase traces and approved replacement or fallback costs. <a href={replay.sources.candidate.url}>TPSODL energy audit</a></li>
+            <li><strong>Verify the network problem.</strong> TPSODL Bhanjanagar’s Panchabhuti feeder is a public metering lead. Obtain synchronized DT and phase traces and approved replacement or fallback costs. <a href={replay.sources.candidate.url}>TPSODL energy audit, p. 99</a></li>
             <li><strong>Verify compatible assets.</strong> Obtain an OEM-supported charging interface, written device approval, real deadlines and a quote. <a href={replay.sources.equipment.url}>Example OEM documentation</a></li>
-            <li><strong>Confirm procurement and value.</strong> A qualified utility can seek NISE pilot aid up to 60% of approved cost with a ₹5 crore cap per utility. The signed amendment sets up to 50 proposals and a 20 January 2027 deadline. Renewals sit outside pilot aid. <a href={business.sources.addendum}>Signed amendment</a> · <a href={business.sources.call}>Pilot requirements</a></li>
+            <li><strong>Check break-even against staggering.</strong> Compare measured avoided costs with the extra cost of BrownIn over the same service period. Include charger upgrades in both budgets and count shared costs once in the comparison.</li>
+            <li><strong>Check pilot eligibility.</strong> A qualified utility can seek NISE pilot aid up to 60% of approved cost with a ₹5 crore cap per utility. Renewals sit outside pilot aid. <a href={business.sources.addendum}>Signed amendment</a> · <a href={business.sources.call}>Pilot requirements</a></li>
           </ol>
           <button onClick={openAudit}>Open event audit and replay <Icon name="right" /></button>
         </section>
