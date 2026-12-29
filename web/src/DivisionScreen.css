@@ -20,7 +20,18 @@
 .division-decision { display: flex; justify-content: space-between; align-items: start; gap: 15px 24px; flex-wrap: wrap; }
 .division-decision > div { max-width: 740px; }
 .division-decision > label, .division-event > label { min-width: 0; width: min(100%, 290px); }
-.division-no-go { display: inline-block; background: #fff0e9; color: #842f21; font-weight: 700; padding: 4px 9px; border-radius: 5px; font-size: 13px; }
+.division-embedded { min-width: 0; }
+.division-pricing-controls {
+  display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  gap: 12px; align-items: end;
+}
+.division-pricing-controls label { display: grid; gap: 4px; margin: 0; }
+.division-pricing-controls :is(input, button) { min-height: 44px; }
+.division-pricing-controls input { min-width: 0; width: 100%; }
+.division-cost-inputs { width: 100%; }
+.division-status, #annual-value-scope { font-size: 14px; color: var(--muted); }
+.division-note p { margin: 0; }
+.division-note p + p { margin-top: 6px; }
 .division-metrics {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-block: 12px 17px;
 }
@@ -43,6 +54,8 @@
 .division-block li { margin-block: 6px; }
 .division-page :focus-visible { outline: 3px solid #167c5f; outline-offset: 3px; }
 @media (max-width: 780px) {
+  .division-pricing-controls { grid-template-columns: minmax(0, 1fr); }
+  .division-pricing-controls button { justify-self: start; }
   .division-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 360px) {

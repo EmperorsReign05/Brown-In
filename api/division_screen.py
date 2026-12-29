@@ -22,7 +22,7 @@ class DivisionInputs(BaseModel):
 
     preset: Literal['reference', 'higher_cost', 'existing_controls'] = 'reference'
     sites: int = Field(default=100, ge=1, le=50_000)
-    assumed_annual_gross: float | None = Field(default=None, ge=0, le=1_000_000_000)
+    assumed_annual_gross: float | None = Field(default=2_250_000, ge=0, le=1_000_000_000)
     site_support: float | None = Field(default=None, ge=0, le=10_000_000)
     shared_support: float | None = Field(default=None, ge=0, le=100_000_000)
     business_overhead: float | None = Field(default=None, ge=0, le=100_000_000)
@@ -41,13 +41,14 @@ class DivisionInputs(BaseModel):
 def screen(inputs):
     options = PRESETS[inputs.preset] | inputs.model_dump(
         exclude_none=True, exclude={'preset', 'modelled_award_limit'})
+    options['assumed_annual_gross'] = inputs.assumed_annual_gross
     cases = {
         'no_grant': contract(**options, award_limit=0),
         'partial': contract(**options, award_limit=inputs.modelled_award_limit),
         'max_rate': contract(**options, award_limit=GRANT_CAP_RS),
     }
     return dict(
-        decision='No-go for procurement', reason='Verified utility value, full cost quotes and approval are missing.',
+        decision='Procurement not qualified', reason='Verify feeder savings and obtain equipment quotes and utility approval.',
         annual_verified_value_rs=None, existing_grant_award_rs=0, quoted_costs=False,
         sources={'addendum': ADDENDUM, 'call': CFP, 'tata': TATA},
         scenarios=cases, inputs=inputs.model_dump(), currency='INR',

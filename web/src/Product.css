@@ -138,6 +138,8 @@ select:disabled { cursor: not-allowed; opacity: .65; }
 }
 .sidebar #main-navigation button:hover:not(:disabled) { background: #285d4e; color: #fff; }
 .sidebar .nav-page-row > button:first-child { flex: 1; min-width: 0; }
+.workspace[hidden] { display: none; }
+.legacy-calculator { margin-top: 14px; }
 .sidebar .nav-page-row .branch-toggle { width: 38px; flex: none; justify-content: center; }
 .sidebar .branch-toggle .icon, .sidebar .disclosure-icon { width: 16px; height: 16px; color: #abd2c2; transition: transform .2s ease; }
 .sidebar .branch-toggle[aria-expanded="true"] > .icon, .sidebar .nav-disclosure[aria-expanded="true"] > .disclosure-icon { transform: rotate(180deg); }

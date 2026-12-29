@@ -115,6 +115,10 @@ async function api(path: string, body?: Data, token?: string) {
 const entries = ['landing', 'console', 'tour', 'review', 'failure', 'audit', 'division'] as const;
 type Entry = typeof entries[number];
 
+function consoleEntry(entry: Entry) {
+  return entry === 'console' || entry === 'tour' || entry === 'audit' ? entry : undefined;
+}
+
 function currentEntry(): Entry {
   const entry = new URLSearchParams(window.location.search).get('view');
   return entries.find(value => value === entry) ?? 'landing';
@@ -136,8 +140,16 @@ type Snapshot = Awaited<ReturnType<typeof readConsole>>;
 
 export default function App() {
   const [entry, setEntry] = useState(currentEntry);
+  const [workspace, setWorkspace] = useState(() => consoleEntry(entry));
   useEffect(() => {
-    const restore = () => { setInitialSnapshot(undefined); pending.current = undefined; setOpening(''); setEntry(currentEntry()); };
+    const restore = () => {
+      const next = currentEntry();
+      if (next !== 'division' && !consoleEntry(next)) setInitialSnapshot(undefined);
+      if (next !== 'division') setWorkspace(consoleEntry(next));
+      pending.current = undefined;
+      setOpening('');
+      setEntry(next);
+    };
     window.addEventListener('popstate', restore);
     return () => window.removeEventListener('popstate', restore);
   }, []);
@@ -182,6 +194,7 @@ export default function App() {
     if (next === 'landing') url.searchParams.delete('view');
     else url.searchParams.set('view', next);
     window.history.pushState(null, '', url);
+    if (next !== 'division') setWorkspace(consoleEntry(next));
     setEntry(next);
   }
 
@@ -194,16 +207,26 @@ export default function App() {
   const openAudit = () => openWorkspace('audit');
   const status = opening && <div className="startup-notice" role="status">{opening}</div>;
   if (entry === 'failure') return <FailureWalkthrough apiBase={API} finish={home} />;
-  if (entry === 'division') return <>{status}<Suspense fallback={<p role="status">Loading division business case…</p>}>
-    <DivisionScreen apiBase={API} home={home} openAudit={openAudit} />
+  if (entry === 'division' && !workspace) return <>{status}<Suspense fallback={<p role="status">Loading division business case…</p>}>
+    <DivisionScreen apiBase={API} home={home} openAudit={openAudit} openConsole={openConsole} />
   </Suspense></>;
   if (entry === 'review') return <>{status}<ReviewerTour apiBase={API} finish={home} fullTour={startTour} openConsole={openConsole} openDivision={openDivision} /></>;
   if (entry === 'landing') return <>{status}<Landing startFailure={startFailure} startReview={startReview} openConsole={openConsole} startTour={startTour} openEvidence={openAudit} openDivision={openDivision} /></>;
-  return <Console initialSnapshot={initialSnapshot} key={entry} startGuide={entry === 'tour'} initialView={entry === 'audit' ? 'Audit & Limits' : 'Operations'} onHome={home} onReview={startReview} onFailure={startFailure} onDivision={openDivision} />;
+  const divisionOpen = entry === 'division';
+  return <Console initialSnapshot={initialSnapshot} key={workspace} startGuide={workspace === 'tour'}
+    initialView={workspace === 'audit' ? 'Audit & Limits' : 'Operations'}
+    onHome={home} onReview={startReview} onFailure={startFailure} onDivision={openDivision}
+    divisionOpen={divisionOpen} closeDivision={() => navigate(workspace ?? 'console')} />;
 }
 
-function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, onFailure, onDivision }: { initialSnapshot?: Snapshot; startGuide: boolean; initialView: View; onHome: () => void; onReview: () => void; onFailure: () => void; onDivision: () => void }) {
+function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, onFailure, onDivision, divisionOpen, closeDivision }: { initialSnapshot?: Snapshot; startGuide: boolean; initialView: View; onHome: () => void; onReview: () => void; onFailure: () => void; onDivision: () => void; divisionOpen: boolean; closeDivision: () => void }) {
   const [view, setView] = useState<View>(initialView);
+  const consoleMain = useRef<HTMLElement>(null);
+  const previouslyInDivision = useRef(false);
+  useEffect(() => {
+    if (!divisionOpen && previouslyInDivision.current) consoleMain.current?.focus();
+    previouslyInDivision.current = divisionOpen;
+  }, [divisionOpen]);
   const currentView = useRef(view);
   currentView.current = view;
   const [tour, setTour] = useState<number | null>(null);
@@ -456,7 +479,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
     ],
     'Field Work': [['commission', 'Commissioning', true], ['faults', 'Fault queue', true]],
     'Audit & Limits': [
-      ['proof', 'Event replay', true], ['safety-case', 'Safety case', true], ['business-case', 'Business case', finished],
+      ['proof', 'Event replay', true], ['safety-case', 'Safety case', true], ['business-case', 'Legacy dispatch economics', finished],
       ['service-evidence', 'Recovery and service limits', true],
       ['scenario-matrix', 'Scenario matrix', true], ['two-event', 'Two-shortage comparison', true],
       ['matched-evidence', 'Monthly comparisons', true], ['fairness', 'Fairness', true],
@@ -478,12 +501,16 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
       <nav id="main-navigation" aria-label="Main navigation">
         <div className="sidebar-workspace">
           {views.map(v => {
-            const selectedView = view === v;
+            const selectedView = !divisionOpen && view === v;
             const expanded = selectedView && sectionsOpen;
             return <div className="nav-branch" key={v}>
               <div className="nav-page-row" data-current={selectedView}>
                 <button data-view={v} aria-label={v} aria-current={selectedView ? 'page' : undefined} onClick={() => {
                   setMenuOpen(false);
+                  if (divisionOpen) {
+                    closeDivision();
+                    if (view === v) return;
+                  }
                   if (tour !== null && tourTarget === `[data-view="${v}"]`) go(tour + 1);
                   else {
                     setView(v);
@@ -508,12 +535,17 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
               </ul>}
             </div>;
           })}
+          <div className="nav-page-row" data-current={divisionOpen}>
+            <button aria-current={divisionOpen ? 'page' : undefined} onClick={() => { setMenuOpen(false); onDivision(); }}>
+              <Icon name="business" /><span>Division business case</span>
+            </button>
+          </div>
         </div>
         <div className="sidebar-guides">
           <button className="sidebar-walkthrough nav-disclosure" aria-expanded={walkthroughsOpen} aria-controls="walkthrough-links"
             onClick={() => setWalkthroughsOpen(!walkthroughsOpen)}><Icon name="guide" /><span>Walkthroughs</span><Icon name="chevron" className="disclosure-icon" /></button>
           <ul id="walkthrough-links" className="sidebar-branches" hidden={!walkthroughsOpen}>
-            <li><button disabled={!data || busy} onClick={() => { setMenuOpen(false); setWalkthroughsOpen(false); go(0); }}>Full walkthrough</button></li>
+            <li><button disabled={!data || busy} onClick={() => { setMenuOpen(false); setWalkthroughsOpen(false); if (divisionOpen) closeDivision(); go(0); }}>Full walkthrough</button></li>
             <li><button onClick={onReview}>Quick walkthrough</button></li>
             <li><button onClick={onFailure}>Failure walkthrough</button></li>
           </ul>
@@ -522,7 +554,12 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
       </nav>
       <p className="operator"><span className="workspace-indicator" aria-hidden="true" /> Simulation workspace<br />Synthetic data · Emulated devices</p>
     </aside>
-    <main className="workspace" id="main"><header className="page-header"><div><p className="workspace-path">Simulation workspace <span aria-hidden="true">/</span> {view}</p><h1>{view}</h1></div><div className="header-controls">{f?.simulated_time && <span className="sim-clock">Simulated time<br /><b>{new Date(f.simulated_time).toLocaleString('en-IN', {timeZone:'Asia/Kolkata', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hour12:false})} IST</b></span>}<label>Feeder<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}>{data?.feeders?.length ? data.feeders.map((x: Data) => <option key={x.id}>{x.id}</option>) : <option>{selected}</option>}</select></label><span className={`live${connected === false ? ' offline' : ''}`}>{loading || connected === null ? 'Connecting…' : connected ? 'API connected' : 'Connection issue'}</span></div></header>
+    {divisionOpen && <Suspense fallback={<p className="workspace" role="status">Loading division business case…</p>}>
+      <DivisionScreen apiBase={API} home={onHome} openAudit={() => {
+        setView('Audit & Limits'); setTour(null); setActiveSection(null); closeDivision();
+      }} embedded />
+    </Suspense>}
+    <main className="workspace" id="main" ref={consoleMain} tabIndex={-1} hidden={divisionOpen}><header className="page-header"><div><p className="workspace-path">Simulation workspace <span aria-hidden="true">/</span> {view}</p><h1>{view}</h1></div><div className="header-controls">{f?.simulated_time && <span className="sim-clock">Simulated time<br /><b>{new Date(f.simulated_time).toLocaleString('en-IN', {timeZone:'Asia/Kolkata', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hour12:false})} IST</b></span>}<label>Feeder<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}>{data?.feeders?.length ? data.feeders.map((x: Data) => <option key={x.id}>{x.id}</option>) : <option>{selected}</option>}</select></label><span className={`live${connected === false ? ' offline' : ''}`}>{loading || connected === null ? 'Connecting…' : connected ? 'API connected' : 'Connection issue'}</span></div></header>
       {data?.publicReadOnly && <div className="message" role="status"><b>Public read-only sample.</b> Event controls and saved changes are disabled for all visitors. Run BrownIn locally for the interactive walkthrough. Charts and read-only comparisons use simulated data.</div>}
       {data?.isolatedDemo && !expired && <div className="session-strip"><span><strong>Private demo</strong> · Expires after one hour of inactivity</span><button className="product-link" onClick={restartDemo}>Start a fresh demo</button></div>}
       {error && <div className="message error" role="alert">{error} {expired ? <button disabled={loading || busy} onClick={() => { clearDemoSession(); setLoading(true); void load(); }}>Start a fresh demo</button> : <button disabled={busy} onClick={() => void load()}>Retry connection</button>}</div>}
@@ -642,7 +679,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
           </>}
         </section><section id="faults" tabIndex={-1} data-tour="faults" className="panel block"><h2>Fault Queue</h2><p>Urgent repair tickets · synthetic gateway faults</p>{!data.faults.length ? <p className="empty">No gateway-loss tickets. Inject a fault in Operations to exercise the repair queue.</p> : <div className="table-wrap"><table><thead><tr><th>Home</th><th>Priority</th><th>Relay status</th><th>Repair target</th></tr></thead><tbody>{data.faults.map((t: Data) => <tr key={t.id}><td>{t.home_id}</td><td>{t.status}</td><td>{t.relay_state.toUpperCase()} (Fail-safe)</td><td>{t.repair_within_hours}h · {new Date(t.due_ts * 1000).toLocaleString()}</td></tr>)}</tbody></table></div>}</section></>}
         {view === 'Audit & Limits' && <>
-          <section className="panel block"><div className="section-title"><h2>Division procurement</h2>
+          <section className="panel block"><div className="section-title"><h2>Division software business case</h2>
             <button onClick={onDivision}>Open division business case <Icon name="right" /></button></div>
             <p>Review matched restoration, household settlement and a utility’s full cost before offering a licence.</p>
           </section>
@@ -661,7 +698,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
             <p>Energy shifted covers the requested intervals. Battery energy owed also includes discharge losses and power supplied while homes waited to reconnect. The check compares each load reading, recharge curve and household receipt amount.</p></> : <p>Finish an event, then compare its recorded results with a fresh run.</p>}
           </section>
           <section id="safety-case" tabIndex={-1} className="panel block"><div className="section-title"><h2>Safety Case + Replay [SIM]</h2><button disabled={!data.safety} onClick={() => download(data.safety, `${eventId}-safety-case.json`)}>Download JSON</button></div>{data.safety ? <><dl className="exclusions">{['seed', 'forecast_deficit_kw', 'confirmed_relief_kw', 'recommended_action', 'min_soc_margin', 'unknown_charge_readings', 'max_turns_after', 'failsafe_releases'].map(k => <div key={k}><dt>{k.replaceAll('_', ' ')}</dt><dd>{typeof data.safety[k] === 'number' ? number(data.safety[k], 3) : data.safety[k] ?? 'No dispatch yet'}</dd></div>)}</dl><details><summary>Full SQLite evidence & replay log</summary><pre>{JSON.stringify(data.safety, null, 2)}</pre></details>{state?.rebound && <Recovery model={state.rebound} />}</> : <p className="empty">Create and propose an event in Operations to generate its safety case.</p>}</section>
-          {eventId && ['closed','aborted'].includes(state?.status) && <BusinessCase key={eventId} eventId={eventId} />}
+          {eventId && ['closed','aborted'].includes(state?.status) && <BusinessCase key={eventId} eventId={eventId} open={tourTarget === '[data-tour="business-case"]'} onDivision={onDivision} />}
           <section className="panel block" id="service-evidence" tabIndex={-1} data-tour="service-evidence">
             <h2>Recovery and service limits [SIM]</h2>
             <ServiceEvidence expanded={tourTarget === '[data-tour="service-evidence"]'} />
@@ -676,7 +713,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
           <section id="limits" tabIndex={-1} className="panel block limits"><h2>Honest Limits</h2><ul>{data.evidence.limits.split('\n').filter((line: string) => line.startsWith('- ')).map((line: string) => <li key={line}>{line.slice(2)}</li>)}</ul></section>
         </>}
       </>}
-      {data && tour !== null && <Walkthrough index={tour} busy={busy}
+      {!divisionOpen && data && tour !== null && <Walkthrough index={tour} busy={busy}
         action={tourActions.has(tourTarget)}
         hint={walkthroughHint()}
         move={offset => go(tour + offset)} exit={() => setTour(null)} />}
@@ -1175,7 +1212,7 @@ function MatchedEvidence() {
 }
 
 
-function BusinessCase({ eventId }: { eventId: string }) {
+function BusinessCase({ eventId, open, onDivision }: { eventId: string; open: boolean; onDivision: () => void }) {
   const fields = [['credit_rate','Household credit (₹/kWh)','8'],['energy_rate','Electricity cost (₹/kWh)','8'],['wear_rate','Battery wear (₹/battery kWh)','1'],['benefit_rate','Utility value (₹/kWh delivered)','10'],['fee','Aggregator fee (₹/event)','100'],['annual_events','Events per year','20'],['install','Installation cost (₹)','50000'],['lifetime','Installation life (years)','5'],['om','Annual operation and verification (₹)','5000'],['firm_kw','Assumed firm capacity (kW)','30'],['cost_low_factor','Low cost multiplier (0–1)','0.5'],['cost_high_factor','High cost multiplier (1–10)','1.5']] as const;
   const [costDimension,setCostDimension]=useState('all');
   const [values,setValues]=useState<Record<string,string>>(() => Object.fromEntries(fields.map(([k,,v]) => [k,v])));
@@ -1183,8 +1220,11 @@ function BusinessCase({ eventId }: { eventId: string }) {
   const valid=fields.every(([k]) => values[k].trim() !== '' && Number.isFinite(Number(values[k])) && Number(values[k]) >= 0) && Number(values.lifetime)>0 && Number(values.cost_low_factor)<=1 && Number(values.cost_high_factor)>=1 && Number(values.cost_high_factor)<=10;
   async function run(){setPending(true);setError('');setResult(null);try{setResult(await api(`/events/${eventId}/business-case`,{...Object.fromEntries(fields.map(([k])=>[k,Number(values[k])])),cost_dimension:costDimension}));}catch(e){setError((e as Error).message);}finally{setPending(false);}}
   return <section id="business-case" tabIndex={-1} className="panel block" data-tour="business-case">
-    <h2>Explore the business case [SIM]</h2>
-    <p>Calculate annual costs and value using this event’s simulated delivery and recharge. The inputs are planning assumptions.</p>
+    <h2>Legacy dispatch economics</h2>
+    <p>Stress-test payments for repeating this simulated discharge event. Receipt credits use a demo rate of ₹8/kWh. The editable rates below are planning assumptions, and firm capacity is assumed.</p>
+    <button className="product-link" onClick={onDivision}>View the proposed Division software contract <Icon name="right" /></button>
+    <details className="legacy-calculator" open={open}>
+      <summary>Open dispatch stress test</summary>
     <div className="business-actions">
       <label>Cost to vary
         <select value={costDimension} disabled={pending} onChange={e => { setCostDimension(e.target.value); setResult(null); }}>
@@ -1203,7 +1243,8 @@ function BusinessCase({ eventId }: { eventId: string }) {
     {!valid && <p role="status">Check the financial assumptions before calculating.</p>}
     {error && <p role="alert">{error}</p>}
   {result && <><p>This event delivered {number(result.delivered_kwh,2)} kWh. Restoring {number(result.battery_kwh,2)} battery kWh is projected to draw {number(result.grid_kwh,2)} kWh; incremental energy above direct grid supply is {number(result.incremental_loss_kwh,2)} kWh.</p><div className="table-wrap"><table><thead><tr><th>Program size</th><th>Delivered per event</th><th>Assumed firm capacity</th><th>Events/year</th><th>DISCOM net</th><th>Aggregator net</th><th>Household net</th><th>Combined net</th><th>Break-even events/year</th><th>Cost / assumed firm kW-year</th></tr></thead><tbody>{result.cases.map((row:Data)=><tr key={row.name}><th>{row.name} ({number(row.size_factor,1)}×)</th><td>{number(row.delivered_per_event_kwh,2)} kWh</td><td>{number(row.assumed_firm_kw,2)} kW</td><td>{number(row.events,1)}</td><td>₹{number(row.utility_net,2)}</td><td>₹{number(row.aggregator_net,2)}</td><td>₹{number(row.household_net,2)}</td><td>₹{number(row.combined_net,2)}</td><td>{row.break_even_events == null ? 'Not achievable' : number(row.break_even_events,1)}</td><td>{row.cost_per_firm_kw_year == null ? 'Unavailable' : `₹${number(row.cost_per_firm_kw_year,2)}`}</td></tr>)}</tbody></table></div><p>Combined break-even: {result.break_even_events == null ? 'not achievable with these per-event assumptions' : `${number(result.break_even_events,1)} events per year`}. Cost per firm kW-year uses assumed capacity, not measured firm performance.</p><h3>What if costs change?</h3><p>At base program size and event frequency, vary the selected cost using the multipliers above. All other costs, credits, fees, utility value and capacity remain unchanged.</p><div className="table-wrap"><table><thead><tr><th>Cost case</th><th>Cost multiplier</th><th>DISCOM net / year</th><th>Aggregator net / year</th><th>Household net / year</th><th>Combined net / year</th><th>Break-even events / year</th><th>Cost / assumed firm kW-year</th></tr></thead><tbody>{result.cost_sensitivity.map((row:Data)=><tr key={row.name}><th>{row.name}</th><td>{number(row.cost_factor,2)}×</td><td>₹{number(row.utility_net,2)}</td><td>₹{number(row.aggregator_net,2)}</td><td>₹{number(row.household_net,2)}</td><td>₹{number(row.combined_net,2)}</td><td>{row.break_even_events == null ? 'Not achievable' : number(row.break_even_events,1)}</td><td>{row.cost_per_firm_kw_year == null ? 'Unavailable' : `₹${number(row.cost_per_firm_kw_year,2)}`}</td></tr>)}</tbody></table></div></>}
-  <p>Low and high program-size cases assume 50% and 150% of this event’s delivered energy, battery energy, losses and firm capacity. Events per year, per-event fee, rates and total fixed costs stay the same. This linear scaling is hypothetical; it is not a new simulation or a measured participation estimate. Credits and aggregator fees are transfers between stakeholders and cancel in combined net. Households bear the assumed incremental electricity and wear costs. Installation is spread evenly over its assumed life; financing, taxes and other costs are excluded. No real payment or utility benefit is established.</p></section>;
+  <p>Low and high program-size cases assume 50% and 150% of this event’s delivered energy, battery energy, losses and firm capacity. Events per year, per-event fee, rates and total fixed costs stay the same. This linear scaling is hypothetical; it is not a new simulation or a measured participation estimate. Credits and aggregator fees are transfers between stakeholders and cancel in combined net. Households bear the assumed incremental electricity and wear costs. Installation is spread evenly over its assumed life; financing, taxes and other costs are excluded. No real payment or utility benefit is established.</p>    </details>
+  </section>;
 }
 
 

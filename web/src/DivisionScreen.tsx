@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ProductHeader } from './ProductHeader';
 import { Icon } from './Icon';
 import './DivisionScreen.css';
@@ -6,6 +6,7 @@ import './DivisionScreen.css';
 type Line = { name: string; quantity: number; rate: number; amount: number; treatment: string };
 type Case = {
   illustrative_compatible_sites: number;
+  assumed_annual_gross_utility_value: number | null;
   pilot: { gross_cost: number; net_cost: number; net_cash_cost: number; buyer_lines: Line[];
     funding: { grant: number; eligible_cost: number } };
   buyer: { annual_cost: number; first_12_month_cost: number; term_undiscounted_cost: number;
@@ -94,9 +95,11 @@ function CostTable({ lines }: {lines: Line[]}) {
   </div>;
 }
 
-export function DivisionScreen({ apiBase, home, openAudit }: {
-  apiBase: string; home: () => void; openAudit: () => void;
+export function DivisionScreen({ apiBase, home, openAudit, openConsole, embedded = false }: {
+  apiBase: string; home: () => void; openAudit: () => void; openConsole?: () => void; embedded?: boolean;
 }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { title.current?.focus({ preventScroll: true }); }, []);
   const [business, setBusiness] = useState<Business>();
   const [replay, setReplay] = useState<Replay>();
   const [funding, setFunding] = useState<Funding>('no_grant');
@@ -137,12 +140,16 @@ export function DivisionScreen({ apiBase, home, openAudit }: {
   const model = replay?.policies.charge_only;
   const upgrade = replay?.recovery_upgrade;
   const stress = replay?.congestion_benchmark;
-  return <div className="division-page">
-    <ProductHeader home={home}><button className="product-link" onClick={openAudit}>Audit &amp; Limits <Icon name="right" /></button></ProductHeader>
+  const ceiling = selected?.buyer.annual_full_term_fee_ceiling ?? 0;
+  const annualValue = selected?.assumed_annual_gross_utility_value ?? null;
+  return <div className={embedded ? 'division-page division-embedded' : 'division-page'}>
+    {!embedded && <ProductHeader home={home}>
+      <button className="product-link" onClick={openConsole}>Operations console <Icon name="right" /></button>
+    </ProductHeader>}
     <main className="division-main">
       <header className="division-hero">
         <span className="surface-label">DISCOM procurement · simulation evidence</span>
-        <h1>Division business case</h1>
+        <h1 ref={title} tabIndex={-1}>Division business case</h1>
         <p>BrownIn helps a utility coordinate recharge across compatible backup batteries. An integrator installs the software and the utility renews support if measured savings justify the full cost.</p>
         <nav aria-label="Business case sections">
           <a href="#division-decision">Decision and pricing</a><a href="#division-replay">Matched replay</a>
@@ -154,33 +161,26 @@ export function DivisionScreen({ apiBase, home, openAudit }: {
           : <p>Loading matched simulation and pricing evidence…</p>}
       </section> : <>
         <section id="division-decision" className="panel division-block">
-          <div className="division-decision">
-            <div><span className="division-no-go">Simulation only</span>
-              <h2>{business.decision}</h2><p>{business.reason} No aid is approved for BrownIn.</p></div>
-            <label>Funding scenario<select value={funding} onChange={e => setFunding(e.target.value as Funding)}>
-              {Object.entries(fundingNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select></label>
-          </div>
-          <div className="division-metrics">
-            <div><span>Required utility value per year</span><strong>{money(selected.buyer.minimum_verified_gross_value_for_term)}</strong><small>Pilot and five renewals</small></div>
-            <div><span>Minimum annual licence</span><strong>{money(selected.vendor.annual_recurring_invoice_floor)}</strong><small>{money(selected.vendor.annual_recurring_invoice_floor / selected.illustrative_compatible_sites)} per site at this scale</small></div>
-            <div><span>Annual fee ceiling after pilot costs</span><strong>{money(selected.buyer.annual_full_term_fee_ceiling)}</strong><small>{selected.buyer.term_pricing_passes ? 'Illustrative pricing range only' : 'No qualified pricing range'}</small></div>
-            <div><span>Measured annual savings</span><strong>Unavailable</strong><small>Remaining evidence target is the full value hurdle</small></div>
-          </div>
-          {selected.buyer.term_net_value_npv !== null && <p className="division-note">
-            This planning input {selected.buyer.term_pricing_passes ? 'supports a conditional pricing range' : 'falls short of the pricing hurdle'}.
-            Modeled buyer value after costs, in present rupees, is {money(selected.buyer.term_net_value_npv)}.</p>}
-          <p className="division-note">Required annual value at the same costs is <strong>{money(business.scenarios.no_grant.buyer.minimum_verified_gross_value_for_term)} with no grant</strong> and <strong>{money(business.scenarios.max_rate.buyer.minimum_verified_gross_value_for_term)} with maximum illustrative aid</strong>.</p>
-          <details>
-            <summary>Edit quantities and rates <span>Illustrative costs · no quote</span></summary>
-            <form onSubmit={calculate} className="division-form">
+          <h2>Pilot-stage business case</h2>
+          <p>Test what a utility could afford to pay for BrownIn after covering implementation, operating costs and household compensation.</p>
+          <form onSubmit={calculate} className="division-form">
+            <div className="division-pricing-controls">
+              <label>Illustrative annual utility value (₹)<input name="assumed_annual_gross" type="number" min="0" max="1000000000" step="any"
+                defaultValue={business.scenarios.no_grant.assumed_annual_gross_utility_value ?? ''} required aria-describedby="annual-value-scope" /></label>
+              <label>Pilot funding<select value={funding} onChange={e => setFunding(e.target.value as Funding)}>
+                {Object.entries(fundingNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select></label>
+              <button className="primary" type="submit" disabled={busy}>{busy ? 'Calculating…' : 'Recalculate pricing'}</button>
+            </div>
+            <p id="annual-value-scope">Use annual cost avoided versus the best comparable alternative, net of energy and billing changes. Leave licence, fallback and other costs in the cost inputs so each is counted once. The starting value is an example.</p>
+            <details className="division-cost-inputs">
+              <summary>Edit quantities and rates <span>Illustrative costs · no quote</span></summary>
               <div className="division-fields">
                 <label>Cost sensitivity<select value={preset} onChange={e => setPreset(e.target.value)}>
                   <option value="reference">Reference</option><option value="higher_cost">Higher support and fallback</option>
                   <option value="existing_controls">Existing compatible controls</option>
                 </select></label>
                 <label>Potential sites<input name="sites" type="number" min="1" max="50000" defaultValue="100" required /></label>
-                <label>Assumed annual utility value (₹)<input name="assumed_annual_gross" type="number" min="0" max="1000000000" placeholder="Leave blank if unknown" /></label>
                 <label>Partial aid amount (₹)<input name="modelled_award_limit" type="number" min="0" max="50000000" defaultValue="1000000" /></label>
                 <label>Grant balance received<select name="grant_month"><option value="6">Month 6</option><option value="9">Month 9</option></select></label>
                 <label>Acceptance invoice paid<select name="acceptance_month"><option value="6">Month 6</option><option value="9">Month 9</option></select></label>
@@ -189,10 +189,24 @@ export function DivisionScreen({ apiBase, home, openAudit }: {
                 {Object.entries(costFields).map(([key, label]) => <label key={key}>{label} (₹)<input name={key} type="number" min="0" max="100000000" placeholder="Use preset rate" /></label>)}
               </div>
               <p>Enter all incremental buyer costs before comparing procurement options. Use the last two cost fields for items outside the quoted BrownIn scope. View applied rates in the ledgers below.</p>
-              <button className="primary" type="submit" disabled={busy}>{busy ? 'Calculating…' : 'Recalculate pricing'}</button>
-              <p role={error ? 'alert' : 'status'}>{error || (busy ? 'Applying planning inputs…' : '')}</p>
-            </form>
-          </details>
+            </details>
+            {(error || busy) && <p role={error ? 'alert' : 'status'}>{error || 'Applying planning inputs…'}</p>}
+          </form>
+          <div className="division-metrics" aria-live="polite">
+            <div><span>Annual utility value</span><strong>{money(annualValue)}</strong><small>Illustrative input applied</small></div>
+            <div><span>Required annual utility value</span><strong>{money(selected.buyer.minimum_verified_gross_value_for_term)}</strong><small>Includes the pilot and five years of service</small></div>
+            <div><span>Minimum annual licence</span><strong>{money(selected.vendor.annual_recurring_invoice_floor)}</strong><small>Modeled cost and vendor margin</small></div>
+            <div><span>Maximum affordable annual licence</span><strong>{ceiling > 0 ? money(ceiling) : 'No affordable fee'}</strong><small>After other costs and the utility savings target</small></div>
+          </div>
+          <div className="division-note" role="status">
+            {selected.buyer.term_pricing_passes
+              ? <p><strong>Illustrative case clears threshold.</strong> The modeled annual licence range is {money(selected.vendor.annual_recurring_invoice_floor)} to {money(ceiling)}.</p>
+              : annualValue === null ? <p>Enter an annual utility value to price the scenario.</p>
+              : <p><strong>Illustrative case falls short.</strong> It needs {money(Math.max(0, selected.buyer.minimum_verified_gross_value_for_term - annualValue))} more annual utility value at these costs.</p>}
+            {selected.buyer.term_net_value_npv !== null && <p>Utility net value at the minimum licence is <strong>{money(selected.buyer.term_net_value_npv)}</strong> over the full term in today’s rupees.</p>}
+          </div>
+          <p>At the same costs, the annual value hurdle is <strong>{money(business.scenarios.no_grant.buyer.minimum_verified_gross_value_for_term)} without aid</strong> and <strong>{money(business.scenarios.max_rate.buyer.minimum_verified_gross_value_for_term)} with maximum illustrative aid</strong>.</p>
+          <p className="division-status"><strong>{business.decision}.</strong> {business.reason} No aid has been awarded.</p>
         </section>
         <section className="panel division-block" aria-labelledby="division-costs">
           <div className="division-decision"><div><h2 id="division-costs">What each party pays</h2>
