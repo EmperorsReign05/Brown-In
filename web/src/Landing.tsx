@@ -1,24 +1,18 @@
 import { wakeApi } from './wakeApi';
-import type { Replay } from './DivisionScreen';
+import { savedPortfolio } from './savedEvidence';
 import { Icon, type IconName } from './Icon';
 import { useEffect, useRef, useState } from 'react';
 import './Landing.css';
 import { ProductHeader } from './ProductHeader';
 
-type Props = { openConsole: () => void; startTour: () => void; startReview: () => void; startFailure: () => void; openEvidence: () => void; openDivision: () => void };
+type Props = { openConsole: () => void; startTour: () => void; startReview: () => void; startFailure: () => void; openEvidence: () => void; openDivision: () => void; openConcepts: () => void };
 
 function BusinessPlan({openDivision}: {openDivision: () => void}) {
-  const [replay, setReplay] = useState<Replay>();
   useEffect(() => {
     const base = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000';
-    let active = true;
-    void wakeApi(base)
-      .then(() => import('./DivisionScreen'))
-      .then(({readPortfolio}) => readPortfolio(base))
-      .then(data => { if (active) setReplay(data); })
-      .catch(() => { if (active) setReplay(undefined); });
-    return () => { active = false; };
+    void wakeApi(base).catch(() => {});
   }, []);
+  const replay = savedPortfolio;
   const upgrade = replay?.recovery_upgrade;
   const result = upgrade?.policies.charge_only;
   return <section className="landing-plan" aria-labelledby="plan-heading">
@@ -28,7 +22,7 @@ function BusinessPlan({openDivision}: {openDivision: () => void}) {
       <li><Icon name="operations" /><h3>Utility commissions a pilot</h3>
         <p>Under the proposed contract, the utility pays BrownIn to connect its software to compatible chargers on busy feeders.</p></li>
       <li><Icon name="households" /><h3>BrownIn schedules charging</h3>
-        <p>Homes opt in and specify their backup needs. BrownIn shifts flexible charging into quieter periods and protects recovery deadlines.</p></li>
+        <p>Homes opt in and specify their backup needs. BrownIn shifts flexible charging into quieter periods and checks when batteries must recover. In the matched test it adds no deadline misses.</p></li>
       <li><Icon name="audit" /><h3>Utility checks the savings</h3>
         <p>The utility renews the software licence and support only if measured savings outweigh the extra cost over staggered charging.</p></li>
     </ol>
@@ -92,7 +86,7 @@ function Explainer() {
   </>;
 }
 
-export function Landing({openConsole, startTour, startReview, startFailure, openEvidence, openDivision}: Props) {
+export function Landing({openConsole, startTour, startReview, startFailure, openEvidence, openDivision, openConcepts}: Props) {
   return <div className="landing">
     <ProductHeader home={() => window.scrollTo(0, 0)} current="Overview">
       <button className="product-link" onClick={openDivision}>Division business case</button>
@@ -130,6 +124,7 @@ export function Landing({openConsole, startTour, startReview, startFailure, open
     </main>
     <footer className="landing-footer">
       <p>BrownIn uses synthetic households and emulated devices. Utility approval, verified equipment and independent field testing are required before deployment.</p>
+      <button className="product-link" onClick={openConcepts}>Help &amp; Concepts <Icon name="right" /></button>
       <button className="product-link" onClick={openEvidence}>Audit &amp; Limits <Icon name="right" /></button>
     </footer>
   </div>;

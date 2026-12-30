@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ProductHeader } from './ProductHeader';
 import { Icon } from './Icon';
 import './DivisionScreen.css';
+import { savedDivision, savedPortfolio } from './savedEvidence';
 
 type Line = { name: string; quantity: number; rate: number; amount: number; treatment: string };
 type Case = {
@@ -11,10 +12,10 @@ type Case = {
     funding: { grant: number; eligible_cost: number } };
   buyer: { annual_cost: number; first_12_month_cost: number; term_undiscounted_cost: number;
     term_cost_npv: number; minimum_verified_gross_value_for_renewal: number;
-    minimum_verified_gross_value_for_term: number; annual_full_term_fee_ceiling: number | null;
+    minimum_verified_gross_value_for_term: number; annual_renewal_fee_ceiling: number | null; annual_full_term_fee_ceiling: number | null;
     term_net_value_npv: number | null; term_pricing_passes: boolean; post_pilot_lines: Line[] };
   vendor: { one_time_implementation: number; pilot_invoice: number; annual_recurring_invoice_floor: number;
-    annual_pretax_contribution_at_floor: number; equivalent_upfront_invoice_npv_at_buyer_rate: number;
+    annual_pretax_contribution_at_floor: number; annual_cost: number; equivalent_upfront_invoice_npv_at_buyer_rate: number;
     annual_cost_lines: Line[]; pilot_cost_lines: Line[] };
   households: { total_payment: number; groups: { homes: number; bill_change_per_home: number;
     wear_per_home: number; payment_per_home: number; net_per_home: number }[] };
@@ -22,7 +23,7 @@ type Case = {
   cash: { buyer_peak_cash_deficit: number; vendor_peak_cash_deficit: number };
 };
 type Funding = 'no_grant' | 'partial' | 'max_rate';
-type Business = { decision: string; reason: string; scenarios: Record<Funding, Case>;
+export type Business = { decision: string; reason: string; scenarios: Record<Funding, Case>;
   sources: Record<'addendum' | 'call' | 'tata', string> };
 type Policy = 'ordinary' | 'staggered' | 'charge_only' | 'guarded';
 type Run = { decision: string; initial_request_kw: number; initial_relief_kw: number; initial_residual_kw: number;
@@ -33,7 +34,7 @@ type Metrics = { peak_kw: number; mean_overload_kwh: number; mean_household_unse
   total_missed_deadlines: number; device_limited_misses: number; additional_misses: number;
   deadline_debt_kwh: number; matched_fallback_kwh: number; avoided_overload_kwh: number;
   initial_fallback_kwh: number; background_fallback_kwh: number; uncontrolled_fallback_kwh: number;
-  avoided_overload_kwh_replay_ci: [number, number]; eligible_homes: number; opted_out: number };
+  avoided_overload_kwh_replay_ci: number[] };
 export type Replay = {
   settings: { total_homes: number; held_out_windows: number; feeder_limit_kw: number; transformer_limits_kw: number[] };
   policies: Record<Policy, Metrics>;
@@ -73,17 +74,29 @@ const money = (n: number | null) => n === null ? 'Unverified' : n.toLocaleString
 const number = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 const rupees = (n: number) => `₹${number(n)}`;
 
-async function read<T>(base: string, path: string, body?: Record<string, number | string>): Promise<T> {
+async function read<T>(base: string, path: string, body?: Record<string, number | string>, timeout = 65000): Promise<T> {
   const response = await fetch(`${base}/evidence/${path}`, {
-    cache: 'no-store', signal: AbortSignal.timeout(65000),
+    cache: 'no-store', signal: AbortSignal.timeout(timeout),
     ...(body && {method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)}),
   });
   if (!response.ok) throw new Error('The evidence could not be loaded. Check the inputs or retry the connection.');
   return response.json();
 }
 
-export function readPortfolio(base: string) {
-  return read<Replay>(base, 'portfolio');
+const storageKey = 'brownin.division.v1';
+type Draft = Record<string, string>;
+type SavedPricing = { dirty: boolean; draft: Draft; business?: Business; funding: Funding; packaging: string; source: string };
+
+function restorePricing(): SavedPricing | null {
+  try {
+    const item: SavedPricing = JSON.parse(sessionStorage.getItem(storageKey) ?? 'null');
+    return item?.source === savedPortfolio.source_fingerprint ? item : null;
+  } catch { return null; }
+}
+
+function limitLabel(value: number | null) {
+  if (value === null) return 'Enter annual value';
+  return value < 0 ? 'No affordable licence' : money(value);
 }
 
 function CostTable({ lines }: {lines: Line[]}) {
@@ -100,47 +113,82 @@ export function DivisionScreen({ apiBase, home, openAudit, openConsole, embedded
 }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => { title.current?.focus({ preventScroll: true }); }, []);
-  const [business, setBusiness] = useState<Business>();
-  const [replay, setReplay] = useState<Replay>();
-  const [funding, setFunding] = useState<Funding>('no_grant');
-  const [packaging, setPackaging] = useState('managed');
+  const [saved] = useState(restorePricing);
+  const [business, setBusiness] = useState<Business>(saved?.business ?? savedDivision.business);
+  const [replay, setReplay] = useState<Replay>(savedPortfolio);
+  const [funding, setFunding] = useState<Funding>(saved?.funding ?? 'no_grant');
+  const [packaging, setPackaging] = useState(saved?.packaging ?? 'managed');
+  const [draft, setDraft] = useState<Draft>(saved?.draft ?? {});
+  const [dirty, setDirty] = useState(saved?.dirty ?? false);
   const [caseId, setCaseId] = useState('');
-  const [preset, setPreset] = useState('reference');
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [connection, setConnection] = useState<'connecting' | 'ready' | 'offline' | 'mismatch'>('connecting');
+  const [livePricing, setLivePricing] = useState(!!saved?.business);
+  const [resetVersion, setResetVersion] = useState(0);
 
   useEffect(() => {
     let active = true;
-    Promise.all([read<Business>(apiBase, 'division-business'), readPortfolio(apiBase)])
-      .then(([costs, evidence]) => { if (active) {
-        setBusiness(costs); setReplay(evidence); setError('');
-      } })
-      .catch(() => { if (active) setError('The simulation service is unavailable. Try loading the comparison again.'); });
+    read<Replay>(apiBase, 'portfolio', undefined, 9000).then(evidence => {
+      if (!active) return;
+      if (evidence.source_fingerprint !== savedPortfolio.source_fingerprint) {
+        setConnection('mismatch');
+        return;
+      }
+      setReplay(evidence);
+      setConnection('ready');
+    }).catch(() => { if (active) setConnection('offline'); });
     return () => { active = false; };
   }, [apiBase, attempt]);
 
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify({
+        draft, dirty, funding, packaging, source: savedPortfolio.source_fingerprint,
+        business: livePricing ? business : undefined,
+      }));
+    } catch { /* The screen also works when session storage is unavailable. */ }
+  }, [business, draft, dirty, funding, livePricing, packaging]);
+
+  function reset() {
+    setDraft({}); setDirty(false); setError(''); setFunding('no_grant'); setPackaging('managed'); setCaseId('');
+    setBusiness(savedDivision.business); setLivePricing(false); setResetVersion(value => value + 1);
+  }
+
+  function captureDraft(form: HTMLFormElement) {
+    setDraft(Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, String(value)])));
+    setDirty(true);
+  }
+
   async function calculate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (connection !== 'ready' || busy) return;
     setBusy(true); setError('');
     const data = new FormData(event.currentTarget);
-    const body: Record<string, number | string> = { preset };
+    const body: Record<string, number | string> = { preset: String(data.get('preset')) };
     for (const [key, value] of data) {
-      if (typeof value === 'string' && value.trim() !== '') body[key] = Number(value);
+      if (key !== 'preset' && typeof value === 'string' && value.trim() !== '') body[key] = Number(value);
     }
     try {
-      setBusiness(await read<Business>(apiBase, 'division-business', body));
+      const result = await read<Business & { source_fingerprint: string }>(apiBase, 'division-business', body);
+      if (result.source_fingerprint !== savedPortfolio.source_fingerprint) {
+        setConnection('mismatch');
+        throw new Error('Releases differ. The previous calculation is still displayed.');
+      }
+      setBusiness(result); setLivePricing(true); setDirty(false);
     } catch (err) { setError((err as Error).message); }
     finally { setBusy(false); }
   }
 
-  const selected = business?.scenarios[funding];
-  const event = replay?.cases.find(row => String(row.id) === caseId)
-    ?? replay?.cases.find(row => row.policies.charge_only.safe_charge_moves > 0) ?? replay?.cases[0];
-  const model = replay?.policies.charge_only;
-  const upgrade = replay?.recovery_upgrade;
-  const stress = replay?.congestion_benchmark;
-  const ceiling = selected?.buyer.annual_full_term_fee_ceiling ?? 0;
+  const selected = business.scenarios[funding];
+  const event = replay.cases.find(row => String(row.id) === caseId)
+    ?? replay.cases.find(row => row.policies.charge_only.safe_charge_moves > 0) ?? replay.cases[0];
+  const model = replay.policies.charge_only;
+  const upgrade = replay.recovery_upgrade;
+  const stress = replay.congestion_benchmark;
+  const ceiling = selected.buyer.annual_full_term_fee_ceiling;
+  const netValue = selected.buyer.term_net_value_npv;
   const annualValue = selected?.assumed_annual_gross_utility_value ?? null;
   return <div className={embedded ? 'division-page division-embedded' : 'division-page'}>
     {!embedded && <ProductHeader home={home}>
@@ -156,56 +204,76 @@ export function DivisionScreen({ apiBase, home, openAudit, openConsole, embedded
           <a href="#division-approval">Pilot requirements</a>
         </nav>
       </header>
-      {(!selected || !business || !replay || !model || !upgrade || !stress) ? <section className="panel division-block" aria-live="polite">
-        {error ? <><p role="alert">{error}</p><button onClick={() => { setError(''); setAttempt(a => a + 1); }}>Retry evidence</button></>
-          : <p>Loading matched simulation and pricing evidence…</p>}
-      </section> : <>
+      {connection !== 'ready' && <div className="division-note" role="status">
+        <p>{connection === 'connecting' ? 'API warming up.' : connection === 'mismatch' ? 'The API and site are on different releases.' : 'API unavailable.'}
+          {' '}{livePricing ? 'Showing your last applied scenario from this release.' : 'Viewing saved, read-only simulation evidence.'}</p>
+        {connection !== 'connecting' && <button className="product-link" onClick={() => { setConnection('connecting'); setAttempt(value => value + 1); }}>Retry evidence</button>}
+      </div>}
         <section id="division-decision" className="panel division-block">
           <h2>Pilot-stage business case</h2>
           <p>Test what a utility could afford to pay for BrownIn after covering implementation, operating costs and household compensation.</p>
-          <form onSubmit={calculate} className="division-form">
+          <form key={resetVersion} onSubmit={calculate} onChange={event => captureDraft(event.currentTarget)} className="division-form">
+            <fieldset disabled={busy}>
             <div className="division-pricing-controls">
               <label>Illustrative annual utility value (₹)<input name="assumed_annual_gross" type="number" min="0" max="1000000000" step="any"
-                defaultValue={business.scenarios.no_grant.assumed_annual_gross_utility_value ?? ''} required aria-describedby="annual-value-scope" /></label>
-              <label>Pilot funding<select value={funding} onChange={e => setFunding(e.target.value as Funding)}>
+                defaultValue={draft.assumed_annual_gross ?? business.scenarios.no_grant.assumed_annual_gross_utility_value ?? ''} required aria-describedby="annual-value-scope" /></label>
+              <label>Pilot funding<select value={funding} onChange={e => { e.stopPropagation(); setFunding(e.target.value as Funding); }}>
                 {Object.entries(fundingNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
               </select></label>
-              <button className="primary" type="submit" disabled={busy}>{busy ? 'Calculating…' : 'Recalculate pricing'}</button>
+              <button className="primary" type="submit" disabled={busy || connection !== 'ready'}>{busy ? 'Calculating…' : 'Recalculate pricing'}</button>
             </div>
             <p id="annual-value-scope">Use annual cost avoided versus the best comparable alternative, net of energy and billing changes. Leave licence, fallback and other costs in the cost inputs so each is counted once. The starting value is an example.</p>
             <details className="division-cost-inputs">
               <summary>Edit quantities and rates <span>Illustrative costs · no quote</span></summary>
               <div className="division-fields">
-                <label>Cost sensitivity<select value={preset} onChange={e => setPreset(e.target.value)}>
+                <label>Cost sensitivity<select name="preset" defaultValue={draft.preset ?? 'reference'}>
                   <option value="reference">Reference</option><option value="higher_cost">Higher support and fallback</option>
                   <option value="existing_controls">Existing compatible controls</option>
                 </select></label>
-                <label>Potential sites<input name="sites" type="number" min="1" max="50000" defaultValue="100" required /></label>
-                <label>Partial aid amount (₹)<input name="modelled_award_limit" type="number" min="0" max="50000000" defaultValue="1000000" /></label>
-                <label>Grant balance received<select name="grant_month"><option value="6">Month 6</option><option value="9">Month 9</option></select></label>
-                <label>Acceptance invoice paid<select name="acceptance_month"><option value="6">Month 6</option><option value="9">Month 9</option></select></label>
+                <label>Potential sites<input name="sites" type="number" min="1" max="50000" defaultValue={draft.sites ?? '100'} required /></label>
+                <label>Partial aid amount (₹)<input name="modelled_award_limit" type="number" min="0" max="50000000" defaultValue={draft.modelled_award_limit ?? '1000000'} /></label>
+                <label>Grant balance received<select name="grant_month" defaultValue={draft.grant_month ?? '6'}><option value="6">Month 6</option><option value="9">Month 9</option></select></label>
+                <label>Acceptance invoice paid<select name="acceptance_month" defaultValue={draft.acceptance_month ?? '6'}><option value="6">Month 6</option><option value="9">Month 9</option></select></label>
               </div>
               <div className="division-fields">
-                {Object.entries(costFields).map(([key, label]) => <label key={key}>{label} (₹)<input name={key} type="number" min="0" max="100000000" placeholder="Use preset rate" /></label>)}
+                {Object.entries(costFields).map(([key, label]) => <label key={key}>{label} (₹)<input name={key} type="number" min="0" max="100000000" defaultValue={draft[key] ?? ''} placeholder="Use preset rate" /></label>)}
               </div>
               <p>Enter all incremental buyer costs before comparing procurement options. Use the last two cost fields for items outside the quoted BrownIn scope. View applied rates in the ledgers below.</p>
             </details>
-            {(error || busy) && <p role={error ? 'alert' : 'status'}>{error || 'Applying planning inputs…'}</p>}
+            {(error || busy || dirty) && <p role={error ? 'alert' : 'status'}>{error
+              ? error + ' Showing the last applied scenario.'
+              : busy ? 'Applying planning inputs…' : 'Draft edits. Results use the last applied inputs.'}</p>}
+            <button type="button" className="product-link" disabled={busy} onClick={reset}>Reset scenario</button>
+            </fieldset>
           </form>
           <div className="division-metrics" aria-live="polite">
-            <div><span>Annual utility value</span><strong>{money(annualValue)}</strong><small>Illustrative input applied</small></div>
+            <div><span>Annual utility value</span><strong>{money(annualValue)}</strong><small>Applied example · {selected.illustrative_compatible_sites.toLocaleString('en-IN')} sites</small></div>
             <div><span>Required annual utility value</span><strong>{money(selected.buyer.minimum_verified_gross_value_for_term)}</strong><small>Includes the pilot and five years of service</small></div>
             <div><span>Minimum annual licence</span><strong>{money(selected.vendor.annual_recurring_invoice_floor)}</strong><small>Modeled cost and vendor margin</small></div>
-            <div><span>Maximum affordable annual licence</span><strong>{ceiling > 0 ? money(ceiling) : 'No affordable fee'}</strong><small>After other costs and the utility savings target</small></div>
+            <div><span>Maximum affordable annual licence</span><strong>{limitLabel(ceiling)}</strong><small>After other costs and the utility savings target</small></div>
           </div>
           <div className="division-note" role="status">
             {selected.buyer.term_pricing_passes
               ? <p><strong>Illustrative case clears threshold.</strong> The modeled annual licence range is {money(selected.vendor.annual_recurring_invoice_floor)} to {money(ceiling)}.</p>
               : annualValue === null ? <p>Enter an annual utility value to price the scenario.</p>
-              : <p><strong>Illustrative case falls short.</strong> It needs {money(Math.max(0, selected.buyer.minimum_verified_gross_value_for_term - annualValue))} more annual utility value at these costs.</p>}
-            {selected.buyer.term_net_value_npv !== null && <p>Utility net value at the minimum licence is <strong>{money(selected.buyer.term_net_value_npv)}</strong> over the full term in today’s rupees.</p>}
+              : <p><strong>Illustrative case falls short.</strong> Additional annual value required {money(Math.max(0, selected.buyer.minimum_verified_gross_value_for_term - annualValue))}.</p>}
+            {netValue !== null && <p>{netValue < 0 ? 'Funding gap (NPV)' : netValue > 0 ? 'Projected surplus (NPV)' : 'Break-even (NPV)'}
+              {' '}<strong>{money(Math.abs(netValue))}</strong> over the full term at the licence floor.</p>}
           </div>
           <p>At the same costs, the annual value hurdle is <strong>{money(business.scenarios.no_grant.buyer.minimum_verified_gross_value_for_term)} without aid</strong> and <strong>{money(business.scenarios.max_rate.buyer.minimum_verified_gross_value_for_term)} with maximum illustrative aid</strong>.</p>
+          <details><summary>Renewal-only pricing</summary>
+            <p>Once pilot costs are paid, the annual value hurdle is {money(selected.buyer.minimum_verified_gross_value_for_renewal)}
+              {' '}and the affordable annual licence ceiling is {limitLabel(selected.buyer.annual_renewal_fee_ceiling)} at the applied value. Pilot aid does not change renewal-only pricing.</p>
+          </details>
+          <details><summary>Signed calculation and download</summary>
+            <p>Full-term buyer NPV at the licence floor {money(netValue)}. Signed affordable annual licence {money(ceiling)}.</p>
+            <button onClick={() => {
+              const url = URL.createObjectURL(new Blob([JSON.stringify({ source_fingerprint: replay.source_fingerprint, funding, business }, null, 2)], {type: 'application/json'}));
+              const link = document.createElement('a');
+              link.href = url; link.download = 'brownin-division-pricing.json'; link.click();
+              window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }}>Download applied pricing and ledgers</button>
+          </details>
           <p className="division-status"><strong>{business.decision}.</strong> {business.reason} No aid has been awarded.</p>
         </section>
         <section className="panel division-block" aria-labelledby="division-costs">
@@ -229,10 +297,11 @@ export function DivisionScreen({ apiBase, home, openAudit, openConsole, embedded
             <CostTable lines={[...selected.pilot.buyer_lines, ...selected.buyer.post_pilot_lines]} />
           </details>
           <details><summary>Vendor invoices, cost and working capital</summary>
-            <p>Pilot invoice {money(selected.vendor.pilot_invoice)}. Annual pre-tax contribution {money(selected.vendor.annual_pretax_contribution_at_floor)} after allocated costs. Peak working capital {money(selected.cash.vendor_peak_cash_deficit)} under the modelled payment dates. No performance payment included.</p>
+            <p>Pilot invoice {money(selected.vendor.pilot_invoice)}. Annual operating cost {money(selected.vendor.annual_cost)}. Annual pre-tax contribution {money(selected.vendor.annual_pretax_contribution_at_floor)} after allocated costs. Peak working capital {money(selected.cash.vendor_peak_cash_deficit)} under the modelled payment dates. No performance payment included.</p>
             <CostTable lines={[...selected.vendor.pilot_cost_lines, ...selected.vendor.annual_cost_lines]} />
           </details>
           <details><summary>Household reimbursement and resource costs</summary>
+            <p>{selected.households.groups.reduce((total, group) => total + group.homes, 0).toLocaleString('en-IN')} assumed participating households.</p>
             <ul>{selected.households.groups.map((g, i) => <li key={i}>{g.homes} assumed participants · {money(g.bill_change_per_home)} added bill, {money(g.wear_per_home)} wear, {money(g.payment_per_home)} payment and {money(g.net_per_home)} net per home/year.</li>)}</ul>
             <p>Independent opt-outs carry no payment or charge. Resource cost excluding energy is {money(selected.resources.pilot_nonenergy_cost)} for the pilot and {money(selected.resources.annual_nonenergy_cost)} per renewal year. Internal fees and public grants are transfers. Include dispatch and rebound energy when testing actual value.</p>
           </details>
@@ -299,7 +368,6 @@ export function DivisionScreen({ apiBase, home, openAudit, openConsole, embedded
           </ol>
           <button onClick={openAudit}>Open event audit and replay <Icon name="right" /></button>
         </section>
-      </>}
     </main>
   </div>;
 }

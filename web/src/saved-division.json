@@ -1,0 +1,903 @@
+{
+  "source_fingerprint": "4e74b0b0b608afe2473ba05c891c4e61993808888d95b5298194a73b1163c290",
+  "business": {
+    "source_fingerprint": "4e74b0b0b608afe2473ba05c891c4e61993808888d95b5298194a73b1163c290",
+    "decision": "Procurement not qualified",
+    "reason": "Verify feeder savings and obtain equipment quotes and utility approval.",
+    "annual_verified_value_rs": null,
+    "existing_grant_award_rs": 0,
+    "quoted_costs": false,
+    "sources": {
+      "addendum": "https://nise.res.in/uploads/pages/17980060667740-addendum-1-cfp-derms-pmsg.pdf",
+      "call": "https://nise.res.in/upload/CfP_Innovative.pdf",
+      "tata": "https://www.tatapower.com/tenders/tender-listing/corrigendum-document/Corigendum%20-%202%20-%204100044502%20-BESS.pdf#page=30"
+    },
+    "scenarios": {
+      "no_grant": {
+        "illustrative_compatible_sites": 100,
+        "assumed_annual_gross_utility_value": 2250000,
+        "pilot": {
+          "buyer_lines": [
+            {
+              "name": "One-time software configuration and integration invoice",
+              "quantity": 1,
+              "rate": 3562500,
+              "amount": 3562500,
+              "treatment": "vendor_invoice"
+            },
+            {
+              "name": "Six-month pilot licence and managed service invoice",
+              "quantity": 0.5,
+              "rate": 930000,
+              "amount": 465000.0,
+              "treatment": "vendor_invoice"
+            },
+            {
+              "name": "New metering and communications procurement",
+              "quantity": 100,
+              "rate": 4000,
+              "amount": 400000,
+              "treatment": "eligible_cash"
+            },
+            {
+              "name": "Independent metering, verification and field demonstration",
+              "quantity": 1,
+              "rate": 180000,
+              "amount": 180000,
+              "treatment": "eligible_cash"
+            },
+            {
+              "name": "Attributable utility staff time",
+              "quantity": 6,
+              "rate": 30000,
+              "amount": 180000,
+              "treatment": "eligible_in_kind"
+            },
+            {
+              "name": "Incremental utility organizational overhead",
+              "quantity": 1,
+              "rate": 90000,
+              "amount": 90000,
+              "treatment": "eligible_overhead"
+            },
+            {
+              "name": "Separate advisory and project preparation",
+              "quantity": 1,
+              "rate": 120000,
+              "amount": 120000,
+              "treatment": "excluded_cash"
+            },
+            {
+              "name": "Pilot incremental utility fallback",
+              "quantity": 0.5,
+              "rate": 100000,
+              "amount": 50000.0,
+              "treatment": "excluded_cash"
+            },
+            {
+              "name": "Additional pilot cost without approved eligibility",
+              "quantity": 1,
+              "rate": 0,
+              "amount": 0,
+              "treatment": "excluded_cash"
+            },
+            {
+              "name": "Pilot household reimbursement and participation",
+              "quantity": 0.5,
+              "rate": 15000,
+              "amount": 7500.0,
+              "treatment": "transfer"
+            }
+          ],
+          "gross_cost": 5055000.0,
+          "approved_in_kind": 180000,
+          "funding": {
+            "eligible_cost": 4877500.0,
+            "eligible_overhead": 90000,
+            "grant": 0,
+            "sanction": 0.0,
+            "milestone": 0.0,
+            "completion": 0.0
+          },
+          "net_cost": 5055000.0,
+          "net_cash_cost": 4875000.0
+        },
+        "buyer": {
+          "post_pilot_lines": [
+            {
+              "name": "Independent measurement and verification, security review",
+              "quantity": 1,
+              "rate": 200000,
+              "amount": 200000,
+              "treatment": "external_resource"
+            },
+            {
+              "name": "Incremental utility fallback",
+              "quantity": 1,
+              "rate": 100000,
+              "amount": 100000,
+              "treatment": "external_resource"
+            },
+            {
+              "name": "Additional annual utility costs",
+              "quantity": 1,
+              "rate": 0,
+              "amount": 0,
+              "treatment": "external_resource"
+            },
+            {
+              "name": "Household reimbursement and participation",
+              "quantity": 1,
+              "rate": 15000,
+              "amount": 15000,
+              "treatment": "transfer"
+            }
+          ],
+          "annual_cost": 1245000,
+          "first_12_month_cost": 5677500.0,
+          "term_undiscounted_cost": 11280000.0,
+          "term_cost_npv": 9794112.98309137,
+          "minimum_verified_gross_value_for_renewal": 1383333.3333333333,
+          "minimum_verified_gross_value_for_term": 2858873.170629755,
+          "annual_renewal_fee_ceiling": 1710000.0,
+          "annual_full_term_fee_ceiling": 382014.14643322024,
+          "maximum_net_upfront_budget_at_fee_floor": 2969082.832780135,
+          "term_net_value_npv": -1229450.9654563647,
+          "term_pricing_passes": false
+        },
+        "vendor": {
+          "pilot_cost_lines": [
+            {
+              "name": "Configuration, utility integration and security engineering",
+              "quantity": 1,
+              "rate": 350000,
+              "amount": 350000,
+              "treatment": "vendor_cost"
+            },
+            {
+              "name": "OEM/site commissioning and onboarding labour",
+              "quantity": 100,
+              "rate": 25000,
+              "amount": 2500000,
+              "treatment": "vendor_cost"
+            },
+            {
+              "name": "Six months of pilot software operations",
+              "quantity": 0.5,
+              "rate": 744000,
+              "amount": 372000.0,
+              "treatment": "vendor_cost"
+            }
+          ],
+          "annual_cost_lines": [
+            {
+              "name": "Site support and monitoring",
+              "quantity": 100,
+              "rate": 6000,
+              "amount": 600000,
+              "treatment": "vendor_cost"
+            },
+            {
+              "name": "Shared hosting and operations",
+              "quantity": 1,
+              "rate": 24000,
+              "amount": 24000,
+              "treatment": "vendor_cost"
+            },
+            {
+              "name": "Allocated administration, sales and procurement",
+              "quantity": 1,
+              "rate": 120000,
+              "amount": 120000,
+              "treatment": "vendor_cost"
+            }
+          ],
+          "pilot_invoice": 4027500.0,
+          "one_time_implementation": 3562500,
+          "pilot_pretax_contribution": 805500.0,
+          "annual_recurring_invoice_floor": 930000,
+          "annual_cost": 744000,
+          "annual_pretax_contribution_at_floor": 186000,
+          "equivalent_upfront_invoice_npv_at_buyer_rate": 7567560.300622469,
+          "term_invoice_revenue": 8677500.0,
+          "term_pretax_contribution": 1735500.0
+        },
+        "households": {
+          "groups": [
+            {
+              "homes": 200,
+              "bill_change_per_home": 0,
+              "wear_per_home": 0,
+              "minimum_premium_per_home": 40,
+              "payment_per_home": 40,
+              "net_per_home": 40
+            },
+            {
+              "homes": 100,
+              "bill_change_per_home": 10,
+              "wear_per_home": 20,
+              "minimum_premium_per_home": 40,
+              "payment_per_home": 70,
+              "net_per_home": 40
+            }
+          ],
+          "total_payment": 15000,
+          "total_wear": 2000,
+          "total_bill_change": 1000
+        },
+        "resources": {
+          "pilot_nonenergy_cost": 4243000.0,
+          "annual_nonenergy_cost": 1046000
+        },
+        "renewal_schedule": [
+          {
+            "year": 1,
+            "payment_time_from_pilot_start": 1.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          },
+          {
+            "year": 2,
+            "payment_time_from_pilot_start": 2.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          },
+          {
+            "year": 3,
+            "payment_time_from_pilot_start": 3.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          },
+          {
+            "year": 4,
+            "payment_time_from_pilot_start": 4.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          },
+          {
+            "year": 5,
+            "payment_time_from_pilot_start": 5.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          }
+        ],
+        "cash": {
+          "months": [
+            {
+              "month": 0,
+              "grant_receipt": 0.0,
+              "vendor_invoice_paid": 805500.0,
+              "buyer_cash_balance": -1059750.0,
+              "vendor_cash_balance": -161100.0
+            },
+            {
+              "month": 3,
+              "grant_receipt": 0.0,
+              "vendor_invoice_paid": 0.0,
+              "buyer_cash_balance": -1441125.0,
+              "vendor_cash_balance": -1611000.0
+            },
+            {
+              "month": 6,
+              "grant_receipt": 0.0,
+              "vendor_invoice_paid": 3222000.0,
+              "buyer_cash_balance": -4875000.0,
+              "vendor_cash_balance": 805500.0
+            }
+          ],
+          "buyer_peak_cash_deficit": 4875000.0,
+          "vendor_peak_cash_deficit": 1611000.0
+        }
+      },
+      "partial": {
+        "illustrative_compatible_sites": 100,
+        "assumed_annual_gross_utility_value": 2250000,
+        "pilot": {
+          "buyer_lines": [
+            {
+              "name": "One-time software configuration and integration invoice",
+              "quantity": 1,
+              "rate": 3562500,
+              "amount": 3562500,
+              "treatment": "vendor_invoice"
+            },
+            {
+              "name": "Six-month pilot licence and managed service invoice",
+              "quantity": 0.5,
+              "rate": 930000,
+              "amount": 465000.0,
+              "treatment": "vendor_invoice"
+            },
+            {
+              "name": "New metering and communications procurement",
+              "quantity": 100,
+              "rate": 4000,
+              "amount": 400000,
+              "treatment": "eligible_cash"
+            },
+            {
+              "name": "Independent metering, verification and field demonstration",
+              "quantity": 1,
+              "rate": 180000,
+              "amount": 180000,
+              "treatment": "eligible_cash"
+            },
+            {
+              "name": "Attributable utility staff time",
+              "quantity": 6,
+              "rate": 30000,
+              "amount": 180000,
+              "treatment": "eligible_in_kind"
+            },
+            {
+              "name": "Incremental utility organizational overhead",
+              "quantity": 1,
+              "rate": 90000,
+              "amount": 90000,
+              "treatment": "eligible_overhead"
+            },
+            {
+              "name": "Separate advisory and project preparation",
+              "quantity": 1,
+              "rate": 120000,
+              "amount": 120000,
+              "treatment": "excluded_cash"
+            },
+            {
+              "name": "Pilot incremental utility fallback",
+              "quantity": 0.5,
+              "rate": 100000,
+              "amount": 50000.0,
+              "treatment": "excluded_cash"
+            },
+            {
+              "name": "Additional pilot cost without approved eligibility",
+              "quantity": 1,
+              "rate": 0,
+              "amount": 0,
+              "treatment": "excluded_cash"
+            },
+            {
+              "name": "Pilot household reimbursement and participation",
+              "quantity": 0.5,
+              "rate": 15000,
+              "amount": 7500.0,
+              "treatment": "transfer"
+            }
+          ],
+          "gross_cost": 5055000.0,
+          "approved_in_kind": 180000,
+          "funding": {
+            "eligible_cost": 4877500.0,
+            "eligible_overhead": 90000,
+            "grant": 1000000,
+            "sanction": 490773.96207073296,
+            "milestone": 490773.96207073296,
+            "completion": 18452.075858534085
+          },
+          "net_cost": 4055000.0,
+          "net_cash_cost": 3875000.0
+        },
+        "buyer": {
+          "post_pilot_lines": [
+            {
+              "name": "Independent measurement and verification, security review",
+              "quantity": 1,
+              "rate": 200000,
+              "amount": 200000,
+              "treatment": "external_resource"
+            },
+            {
+              "name": "Incremental utility fallback",
+              "quantity": 1,
+              "rate": 100000,
+              "amount": 100000,
+              "treatment": "external_resource"
+            },
+            {
+              "name": "Additional annual utility costs",
+              "quantity": 1,
+              "rate": 0,
+              "amount": 0,
+              "treatment": "external_resource"
+            },
+            {
+              "name": "Household reimbursement and participation",
+              "quantity": 1,
+              "rate": 15000,
+              "amount": 15000,
+              "treatment": "transfer"
+            }
+          ],
+          "annual_cost": 1245000,
+          "first_12_month_cost": 4677500.0,
+          "term_undiscounted_cost": 10280000.0,
+          "term_cost_npv": 8794112.98309137,
+          "minimum_verified_gross_value_for_renewal": 1383333.3333333333,
+          "minimum_verified_gross_value_for_term": 2566976.0712635,
+          "annual_renewal_fee_ceiling": 1710000.0,
+          "annual_full_term_fee_ceiling": 644721.5358628503,
+          "maximum_net_upfront_budget_at_fee_floor": 2969082.832780135,
+          "term_net_value_npv": -229450.96545636468,
+          "term_pricing_passes": false
+        },
+        "vendor": {
+          "pilot_cost_lines": [
+            {
+              "name": "Configuration, utility integration and security engineering",
+              "quantity": 1,
+              "rate": 350000,
+              "amount": 350000,
+              "treatment": "vendor_cost"
+            },
+            {
+              "name": "OEM/site commissioning and onboarding labour",
+              "quantity": 100,
+              "rate": 25000,
+              "amount": 2500000,
+              "treatment": "vendor_cost"
+            },
+            {
+              "name": "Six months of pilot software operations",
+              "quantity": 0.5,
+              "rate": 744000,
+              "amount": 372000.0,
+              "treatment": "vendor_cost"
+            }
+          ],
+          "annual_cost_lines": [
+            {
+              "name": "Site support and monitoring",
+              "quantity": 100,
+              "rate": 6000,
+              "amount": 600000,
+              "treatment": "vendor_cost"
+            },
+            {
+              "name": "Shared hosting and operations",
+              "quantity": 1,
+              "rate": 24000,
+              "amount": 24000,
+              "treatment": "vendor_cost"
+            },
+            {
+              "name": "Allocated administration, sales and procurement",
+              "quantity": 1,
+              "rate": 120000,
+              "amount": 120000,
+              "treatment": "vendor_cost"
+            }
+          ],
+          "pilot_invoice": 4027500.0,
+          "one_time_implementation": 3562500,
+          "pilot_pretax_contribution": 805500.0,
+          "annual_recurring_invoice_floor": 930000,
+          "annual_cost": 744000,
+          "annual_pretax_contribution_at_floor": 186000,
+          "equivalent_upfront_invoice_npv_at_buyer_rate": 7567560.300622469,
+          "term_invoice_revenue": 8677500.0,
+          "term_pretax_contribution": 1735500.0
+        },
+        "households": {
+          "groups": [
+            {
+              "homes": 200,
+              "bill_change_per_home": 0,
+              "wear_per_home": 0,
+              "minimum_premium_per_home": 40,
+              "payment_per_home": 40,
+              "net_per_home": 40
+            },
+            {
+              "homes": 100,
+              "bill_change_per_home": 10,
+              "wear_per_home": 20,
+              "minimum_premium_per_home": 40,
+              "payment_per_home": 70,
+              "net_per_home": 40
+            }
+          ],
+          "total_payment": 15000,
+          "total_wear": 2000,
+          "total_bill_change": 1000
+        },
+        "resources": {
+          "pilot_nonenergy_cost": 4243000.0,
+          "annual_nonenergy_cost": 1046000
+        },
+        "renewal_schedule": [
+          {
+            "year": 1,
+            "payment_time_from_pilot_start": 1.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          },
+          {
+            "year": 2,
+            "payment_time_from_pilot_start": 2.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          },
+          {
+            "year": 3,
+            "payment_time_from_pilot_start": 3.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          },
+          {
+            "year": 4,
+            "payment_time_from_pilot_start": 4.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          },
+          {
+            "year": 5,
+            "payment_time_from_pilot_start": 5.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          }
+        ],
+        "cash": {
+          "months": [
+            {
+              "month": 0,
+              "grant_receipt": 490773.96207073296,
+              "vendor_invoice_paid": 805500.0,
+              "buyer_cash_balance": -568976.037929267,
+              "vendor_cash_balance": -161100.0
+            },
+            {
+              "month": 3,
+              "grant_receipt": 0.0,
+              "vendor_invoice_paid": 0.0,
+              "buyer_cash_balance": -950351.037929267,
+              "vendor_cash_balance": -1611000.0
+            },
+            {
+              "month": 6,
+              "grant_receipt": 509226.03792926704,
+              "vendor_invoice_paid": 3222000.0,
+              "buyer_cash_balance": -3875000.0,
+              "vendor_cash_balance": 805500.0
+            }
+          ],
+          "buyer_peak_cash_deficit": 3875000.0,
+          "vendor_peak_cash_deficit": 1611000.0
+        }
+      },
+      "max_rate": {
+        "illustrative_compatible_sites": 100,
+        "assumed_annual_gross_utility_value": 2250000,
+        "pilot": {
+          "buyer_lines": [
+            {
+              "name": "One-time software configuration and integration invoice",
+              "quantity": 1,
+              "rate": 3562500,
+              "amount": 3562500,
+              "treatment": "vendor_invoice"
+            },
+            {
+              "name": "Six-month pilot licence and managed service invoice",
+              "quantity": 0.5,
+              "rate": 930000,
+              "amount": 465000.0,
+              "treatment": "vendor_invoice"
+            },
+            {
+              "name": "New metering and communications procurement",
+              "quantity": 100,
+              "rate": 4000,
+              "amount": 400000,
+              "treatment": "eligible_cash"
+            },
+            {
+              "name": "Independent metering, verification and field demonstration",
+              "quantity": 1,
+              "rate": 180000,
+              "amount": 180000,
+              "treatment": "eligible_cash"
+            },
+            {
+              "name": "Attributable utility staff time",
+              "quantity": 6,
+              "rate": 30000,
+              "amount": 180000,
+              "treatment": "eligible_in_kind"
+            },
+            {
+              "name": "Incremental utility organizational overhead",
+              "quantity": 1,
+              "rate": 90000,
+              "amount": 90000,
+              "treatment": "eligible_overhead"
+            },
+            {
+              "name": "Separate advisory and project preparation",
+              "quantity": 1,
+              "rate": 120000,
+              "amount": 120000,
+              "treatment": "excluded_cash"
+            },
+            {
+              "name": "Pilot incremental utility fallback",
+              "quantity": 0.5,
+              "rate": 100000,
+              "amount": 50000.0,
+              "treatment": "excluded_cash"
+            },
+            {
+              "name": "Additional pilot cost without approved eligibility",
+              "quantity": 1,
+              "rate": 0,
+              "amount": 0,
+              "treatment": "excluded_cash"
+            },
+            {
+              "name": "Pilot household reimbursement and participation",
+              "quantity": 0.5,
+              "rate": 15000,
+              "amount": 7500.0,
+              "treatment": "transfer"
+            }
+          ],
+          "gross_cost": 5055000.0,
+          "approved_in_kind": 180000,
+          "funding": {
+            "eligible_cost": 4877500.0,
+            "eligible_overhead": 90000,
+            "grant": 2926500.0,
+            "sanction": 1436250.0,
+            "milestone": 1436250.0,
+            "completion": 54000.0
+          },
+          "net_cost": 2128500.0,
+          "net_cash_cost": 1948500.0
+        },
+        "buyer": {
+          "post_pilot_lines": [
+            {
+              "name": "Independent measurement and verification, security review",
+              "quantity": 1,
+              "rate": 200000,
+              "amount": 200000,
+              "treatment": "external_resource"
+            },
+            {
+              "name": "Incremental utility fallback",
+              "quantity": 1,
+              "rate": 100000,
+              "amount": 100000,
+              "treatment": "external_resource"
+            },
+            {
+              "name": "Additional annual utility costs",
+              "quantity": 1,
+              "rate": 0,
+              "amount": 0,
+              "treatment": "external_resource"
+            },
+            {
+              "name": "Household reimbursement and participation",
+              "quantity": 1,
+              "rate": 15000,
+              "amount": 15000,
+              "treatment": "transfer"
+            }
+          ],
+          "annual_cost": 1245000,
+          "first_12_month_cost": 2751000.0,
+          "term_undiscounted_cost": 8353500.0,
+          "term_cost_npv": 6867612.983091369,
+          "minimum_verified_gross_value_for_renewal": 1383333.3333333333,
+          "minimum_verified_gross_value_for_term": 2004636.3093344083,
+          "annual_renewal_fee_ceiling": 1710000.0,
+          "annual_full_term_fee_ceiling": 1150827.3215990325,
+          "maximum_net_upfront_budget_at_fee_floor": 2969082.832780135,
+          "term_net_value_npv": 1697049.0345436353,
+          "term_pricing_passes": true
+        },
+        "vendor": {
+          "pilot_cost_lines": [
+            {
+              "name": "Configuration, utility integration and security engineering",
+              "quantity": 1,
+              "rate": 350000,
+              "amount": 350000,
+              "treatment": "vendor_cost"
+            },
+            {
+              "name": "OEM/site commissioning and onboarding labour",
+              "quantity": 100,
+              "rate": 25000,
+              "amount": 2500000,
+              "treatment": "vendor_cost"
+            },
+            {
+              "name": "Six months of pilot software operations",
+              "quantity": 0.5,
+              "rate": 744000,
+              "amount": 372000.0,
+              "treatment": "vendor_cost"
+            }
+          ],
+          "annual_cost_lines": [
+            {
+              "name": "Site support and monitoring",
+              "quantity": 100,
+              "rate": 6000,
+              "amount": 600000,
+              "treatment": "vendor_cost"
+            },
+            {
+              "name": "Shared hosting and operations",
+              "quantity": 1,
+              "rate": 24000,
+              "amount": 24000,
+              "treatment": "vendor_cost"
+            },
+            {
+              "name": "Allocated administration, sales and procurement",
+              "quantity": 1,
+              "rate": 120000,
+              "amount": 120000,
+              "treatment": "vendor_cost"
+            }
+          ],
+          "pilot_invoice": 4027500.0,
+          "one_time_implementation": 3562500,
+          "pilot_pretax_contribution": 805500.0,
+          "annual_recurring_invoice_floor": 930000,
+          "annual_cost": 744000,
+          "annual_pretax_contribution_at_floor": 186000,
+          "equivalent_upfront_invoice_npv_at_buyer_rate": 7567560.300622469,
+          "term_invoice_revenue": 8677500.0,
+          "term_pretax_contribution": 1735500.0
+        },
+        "households": {
+          "groups": [
+            {
+              "homes": 200,
+              "bill_change_per_home": 0,
+              "wear_per_home": 0,
+              "minimum_premium_per_home": 40,
+              "payment_per_home": 40,
+              "net_per_home": 40
+            },
+            {
+              "homes": 100,
+              "bill_change_per_home": 10,
+              "wear_per_home": 20,
+              "minimum_premium_per_home": 40,
+              "payment_per_home": 70,
+              "net_per_home": 40
+            }
+          ],
+          "total_payment": 15000,
+          "total_wear": 2000,
+          "total_bill_change": 1000
+        },
+        "resources": {
+          "pilot_nonenergy_cost": 4243000.0,
+          "annual_nonenergy_cost": 1046000
+        },
+        "renewal_schedule": [
+          {
+            "year": 1,
+            "payment_time_from_pilot_start": 1.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          },
+          {
+            "year": 2,
+            "payment_time_from_pilot_start": 2.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          },
+          {
+            "year": 3,
+            "payment_time_from_pilot_start": 3.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          },
+          {
+            "year": 4,
+            "payment_time_from_pilot_start": 4.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          },
+          {
+            "year": 5,
+            "payment_time_from_pilot_start": 5.5,
+            "buyer_cost": 1245000,
+            "vendor_invoice": 930000,
+            "grant_receipt": 0,
+            "household_payment": 15000
+          }
+        ],
+        "cash": {
+          "months": [
+            {
+              "month": 0,
+              "grant_receipt": 1436250.0,
+              "vendor_invoice_paid": 805500.0,
+              "buyer_cash_balance": 376500.0,
+              "vendor_cash_balance": -161100.0
+            },
+            {
+              "month": 3,
+              "grant_receipt": 0.0,
+              "vendor_invoice_paid": 0.0,
+              "buyer_cash_balance": -4875.0,
+              "vendor_cash_balance": -1611000.0
+            },
+            {
+              "month": 6,
+              "grant_receipt": 1490250.0,
+              "vendor_invoice_paid": 3222000.0,
+              "buyer_cash_balance": -1948500.0,
+              "vendor_cash_balance": 805500.0
+            }
+          ],
+          "buyer_peak_cash_deficit": 1948500.0,
+          "vendor_peak_cash_deficit": 1611000.0
+        }
+      }
+    },
+    "inputs": {
+      "preset": "reference",
+      "sites": 100,
+      "assumed_annual_gross": 2250000,
+      "site_support": null,
+      "shared_support": null,
+      "business_overhead": null,
+      "site_setup": null,
+      "central_integration": null,
+      "metering": null,
+      "annual_verification": null,
+      "annual_fallback": null,
+      "other_pilot_cost": null,
+      "other_annual_cost": null,
+      "modelled_award_limit": 1000000,
+      "grant_month": 6,
+      "acceptance_month": 6
+    },
+    "currency": "INR",
+    "commercial_terms": {
+      "pilot_months": 6,
+      "renewal_years": 5,
+      "discount": 0.083,
+      "savings_hurdle": 0.1,
+      "vendor_margin": 0.2,
+      "performance_bonus": 0
+    }
+  }
+}

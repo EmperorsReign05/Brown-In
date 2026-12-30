@@ -1,6 +1,6 @@
 # Honest limits
 
-- All feeder, battery, household and behaviour data are synthetic [SIM]; no measured Indian feeder or household data is used. Each demo feeder has 500 homes. Non-enrolled homes are modelled as unbacked, low-income beneficiaries; income and avoided outages have not been measured.
+- Demo feeders and households are synthetic [SIM]. Published Prayas household consumption averages inform the separate portfolio profiles. The portfolio uses no raw household meter traces or measurements from the candidate feeder. Model enrolment does not establish income or backup ownership.
 - The live SQLite controller carries SOC between events. A separate three-day hot/cloudy stress scenario carries SOC without recharge and refuses on Day 3. The existing monthly Monte Carlo comparison still resets SOC per event and must not be interpreted as a continuous multi-day forecast.
 - Confirmed relief requires an emulated relay-open contact. Command intent, acknowledgement, relay contact, releases, consent, faults and evidence are persisted in SQLite. Transactions serialize local controller writes, but distributed delivery, remote contact authentication, autonomous wall-clock timers, command expiry and real operator authorization are not implemented.
 - Simulation time advances only when an operator steps or closes an event. Healthy emulated gateways refresh telemetry at each step; injected stale telemetry stays stale. Restarting the process retains SQLite state; this is not proof of safe hardware behaviour on controller restart.

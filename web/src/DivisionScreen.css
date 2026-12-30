@@ -26,6 +26,7 @@
   gap: 12px; align-items: end;
 }
 .division-pricing-controls label { display: grid; gap: 4px; margin: 0; }
+.division-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; width: 100%; }
 .division-pricing-controls :is(input, button) { min-height: 44px; }
 .division-pricing-controls input { min-width: 0; width: 100%; }
 .division-cost-inputs { width: 100%; }
@@ -68,8 +69,8 @@
 .recovery-table td, .recovery-table th:not(:first-child) { text-align: right; }
 .recovery-table td { white-space: nowrap; }
 @media (max-width: 540px) {
-  .division-page ~ .reviewer-chat .vdk-edge-launcher { position: absolute; }
-  .division-page ~ .reviewer-chat { position: absolute; height: 100%; }
+  #root:has(.division-page, .concepts-page) > .reviewer-chat .vdk-edge-launcher { position: absolute; }
+  #root:has(.division-page, .concepts-page) > .reviewer-chat { position: absolute; height: 100%; }
   .division-page .division-main { padding-bottom: 80px; }
   .recovery-table th, .recovery-table td { padding: 10px 5px; font-size: 12px; }
   .recovery-table th:first-child { width: 36%; }

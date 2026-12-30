@@ -8,6 +8,7 @@ import { Landing } from './Landing';
 import { ServiceEvidence } from './ServiceEvidence';
 import { RotatingDispatch } from './RotatingDispatch';
 import { Icon, type IconName } from './Icon';
+import { Concepts } from './Concepts';
 import { BrownInBrand } from './ProductHeader';
 import './Product.css';
 import { stops, tourActions, Walkthrough } from './Walkthrough';
@@ -31,7 +32,7 @@ const reasons: Record<string, [string, string]> = {
   TELEMETRY_FUTURE: ['Battery telemetry has an inconsistent timestamp.', 'बैटरी की जानकारी का समय सही नहीं है।'],
   GATEWAY_OFFLINE: ['The simulated gateway is offline.', 'गेटवे ऑफ़लाइन है।'],
   STALE_TELEMETRY: ['Battery telemetry is out of date. We cannot safely include your home.', 'बैटरी की जानकारी पुरानी है। आपके घर को सुरक्षित रूप से शामिल नहीं कर सकते।'],
-  NOT_ENROLLED: ['This home is an unbacked beneficiary and is not enrolled for dispatch.', 'यह घर बिना बैटरी वाला लाभार्थी है और डिस्पैच के लिए पंजीकृत नहीं है।'],
+  NOT_ENROLLED: ['This home is not enrolled for dispatch.', 'यह घर डिस्पैच के लिए पंजीकृत नहीं है।'],
   BATTERY_POWER_LIMIT: ['The backed load exceeds this illustrative battery profile’s discharge limit.', 'बैकअप लोड बैटरी की अनुमानित सीमा से अधिक है।'],
   BATTERY_DETAILS_UNKNOWN: ['The simulated battery details are missing or invalid.', 'बैटरी की जानकारी अनुपलब्ध या अमान्य है।'],
   INVERTER_UNKNOWN_OR_INCOMPATIBLE: ['Inverter compatibility is unknown or marked incompatible in this simulation.', 'इन्वर्टर की अनुकूलता अज्ञात या असंगत है।'],
@@ -43,7 +44,7 @@ const reasons: Record<string, [string, string]> = {
   DISPATCHED: ['Your relay is confirmed open. The battery supplies your backed circuits.', 'आपका रिले खुला है। बैटरी आपके सुरक्षित सर्किट को बिजली दे रही है।'],
   ELIGIBLE: ['Your home passes the safety checks and can be considered for an event.', 'आपका घर सुरक्षा जाँच में पात्र है और भाग ले सकता है।'],
 };
-const filters = [['All', ''], ['Dispatched', 'DISPATCHED'], ['Medical', 'MEDICAL_PROTECTED'], ['Low SOC', 'LOW_SOC_RESERVE'], ['Skipped', 'HOUSEHOLD_SKIPPED'], ['Stale', 'STALE_TELEMETRY'], ['Turn cap', 'TURN_CAP_REACHED']];
+const filters = [['All', ''], ['Currently dispatched', 'DISPATCHED'], ['Medical', 'MEDICAL_PROTECTED'], ['Low SOC', 'LOW_SOC_RESERVE'], ['Skipped', 'HOUSEHOLD_SKIPPED'], ['Stale', 'STALE_TELEMETRY'], ['Turn cap', 'TURN_CAP_REACHED']];
 const commissioning = [['consent', 'Consent recorded'], ['isolation', 'Circuit isolation checked'], ['relay_test', 'Fail-safe relay tested'], ['battery_check', 'Battery condition checked'], ['signoff', 'Commissioning signed off']];
 const number = (n: number | undefined, digits = 1) => n == null ? '—' : n.toLocaleString('en-IN', { maximumFractionDigits: digits });
 const validCharge = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
@@ -112,7 +113,7 @@ async function api(path: string, body?: Data, token?: string) {
   return result;
 }
 
-const entries = ['landing', 'console', 'tour', 'review', 'failure', 'audit', 'division'] as const;
+const entries = ['landing', 'console', 'tour', 'review', 'failure', 'audit', 'division', 'concepts'] as const;
 type Entry = typeof entries[number];
 
 function consoleEntry(entry: Entry) {
@@ -144,8 +145,8 @@ export default function App() {
   useEffect(() => {
     const restore = () => {
       const next = currentEntry();
-      if (next !== 'division' && !consoleEntry(next)) setInitialSnapshot(undefined);
-      if (next !== 'division') setWorkspace(consoleEntry(next));
+      if (next !== 'division' && next !== 'concepts' && !consoleEntry(next)) setInitialSnapshot(undefined);
+      if (next !== 'division' && next !== 'concepts') setWorkspace(consoleEntry(next));
       pending.current = undefined;
       setOpening('');
       setEntry(next);
@@ -194,39 +195,42 @@ export default function App() {
     if (next === 'landing') url.searchParams.delete('view');
     else url.searchParams.set('view', next);
     window.history.pushState(null, '', url);
-    if (next !== 'division') setWorkspace(consoleEntry(next));
+    if (next !== 'division' && next !== 'concepts') setWorkspace(consoleEntry(next));
     setEntry(next);
   }
 
   const home = () => navigate('landing');
-  const openConsole = () => openWorkspace('console');
+  const openConsole = () => navigate('console');
   const startTour = () => openWorkspace('tour');
   const startReview = () => navigate('review');
   const startFailure = () => navigate('failure');
   const openDivision = () => navigate('division');
-  const openAudit = () => openWorkspace('audit');
+  const openAudit = () => navigate('audit');
+  const openConcepts = () => navigate('concepts');
   const status = opening && <div className="startup-notice" role="status">{opening}</div>;
+  if (entry === 'concepts' && !workspace) return <Concepts home={home} openConsole={openConsole} />;
   if (entry === 'failure') return <FailureWalkthrough apiBase={API} finish={home} />;
   if (entry === 'division' && !workspace) return <>{status}<Suspense fallback={<p role="status">Loading division business case…</p>}>
     <DivisionScreen apiBase={API} home={home} openAudit={openAudit} openConsole={openConsole} />
   </Suspense></>;
   if (entry === 'review') return <>{status}<ReviewerTour apiBase={API} finish={home} fullTour={startTour} openConsole={openConsole} openDivision={openDivision} /></>;
-  if (entry === 'landing') return <>{status}<Landing startFailure={startFailure} startReview={startReview} openConsole={openConsole} startTour={startTour} openEvidence={openAudit} openDivision={openDivision} /></>;
+  if (entry === 'landing') return <>{status}<Landing startFailure={startFailure} startReview={startReview} openConsole={openConsole} startTour={startTour} openEvidence={openAudit} openDivision={openDivision} openConcepts={openConcepts} /></>;
   const divisionOpen = entry === 'division';
   return <Console initialSnapshot={initialSnapshot} key={workspace} startGuide={workspace === 'tour'}
     initialView={workspace === 'audit' ? 'Audit & Limits' : 'Operations'}
     onHome={home} onReview={startReview} onFailure={startFailure} onDivision={openDivision}
-    divisionOpen={divisionOpen} closeDivision={() => navigate(workspace ?? 'console')} />;
+    divisionOpen={divisionOpen} conceptsOpen={entry === 'concepts'} onConcepts={openConcepts} closeDivision={() => navigate(workspace ?? 'console')} />;
 }
 
-function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, onFailure, onDivision, divisionOpen, closeDivision }: { initialSnapshot?: Snapshot; startGuide: boolean; initialView: View; onHome: () => void; onReview: () => void; onFailure: () => void; onDivision: () => void; divisionOpen: boolean; closeDivision: () => void }) {
+function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, onFailure, onDivision, divisionOpen, conceptsOpen, onConcepts, closeDivision }: { initialSnapshot?: Snapshot; startGuide: boolean; initialView: View; onHome: () => void; onReview: () => void; onFailure: () => void; onDivision: () => void; divisionOpen: boolean; conceptsOpen: boolean; onConcepts: () => void; closeDivision: () => void }) {
+  const referenceOpen = divisionOpen || conceptsOpen;
   const [view, setView] = useState<View>(initialView);
   const consoleMain = useRef<HTMLElement>(null);
   const previouslyInDivision = useRef(false);
   useEffect(() => {
-    if (!divisionOpen && previouslyInDivision.current) consoleMain.current?.focus();
-    previouslyInDivision.current = divisionOpen;
-  }, [divisionOpen]);
+    if (!referenceOpen && previouslyInDivision.current) consoleMain.current?.focus();
+    previouslyInDivision.current = referenceOpen;
+  }, [referenceOpen]);
   const currentView = useRef(view);
   currentView.current = view;
   const [tour, setTour] = useState<number | null>(null);
@@ -501,13 +505,13 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
       <nav id="main-navigation" aria-label="Main navigation">
         <div className="sidebar-workspace">
           {views.map(v => {
-            const selectedView = !divisionOpen && view === v;
+            const selectedView = !referenceOpen && view === v;
             const expanded = selectedView && sectionsOpen;
             return <div className="nav-branch" key={v}>
               <div className="nav-page-row" data-current={selectedView}>
                 <button data-view={v} aria-label={v} aria-current={selectedView ? 'page' : undefined} onClick={() => {
                   setMenuOpen(false);
-                  if (divisionOpen) {
+                  if (referenceOpen) {
                     closeDivision();
                     if (view === v) return;
                   }
@@ -540,12 +544,17 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
               <Icon name="business" /><span>Division business case</span>
             </button>
           </div>
+          <div className="nav-page-row" data-current={conceptsOpen}>
+            <button aria-current={conceptsOpen ? 'page' : undefined} onClick={() => { setMenuOpen(false); onConcepts(); }}>
+              <Icon name="guide" /><span>Help &amp; Concepts</span>
+            </button>
+          </div>
         </div>
         <div className="sidebar-guides">
           <button className="sidebar-walkthrough nav-disclosure" aria-expanded={walkthroughsOpen} aria-controls="walkthrough-links"
             onClick={() => setWalkthroughsOpen(!walkthroughsOpen)}><Icon name="guide" /><span>Walkthroughs</span><Icon name="chevron" className="disclosure-icon" /></button>
           <ul id="walkthrough-links" className="sidebar-branches" hidden={!walkthroughsOpen}>
-            <li><button disabled={!data || busy} onClick={() => { setMenuOpen(false); setWalkthroughsOpen(false); if (divisionOpen) closeDivision(); go(0); }}>Full walkthrough</button></li>
+            <li><button disabled={!data || busy} onClick={() => { setMenuOpen(false); setWalkthroughsOpen(false); if (referenceOpen) closeDivision(); go(0); }}>Full walkthrough</button></li>
             <li><button onClick={onReview}>Quick walkthrough</button></li>
             <li><button onClick={onFailure}>Failure walkthrough</button></li>
           </ul>
@@ -559,7 +568,8 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
         setView('Audit & Limits'); setTour(null); setActiveSection(null); closeDivision();
       }} embedded />
     </Suspense>}
-    <main className="workspace" id="main" ref={consoleMain} tabIndex={-1} hidden={divisionOpen}><header className="page-header"><div><p className="workspace-path">Simulation workspace <span aria-hidden="true">/</span> {view}</p><h1>{view}</h1></div><div className="header-controls">{f?.simulated_time && <span className="sim-clock">Simulated time<br /><b>{new Date(f.simulated_time).toLocaleString('en-IN', {timeZone:'Asia/Kolkata', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit', hour12:false})} IST</b></span>}<label>Feeder<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}>{data?.feeders?.length ? data.feeders.map((x: Data) => <option key={x.id}>{x.id}</option>) : <option>{selected}</option>}</select></label><span className={`live${connected === false ? ' offline' : ''}`}>{loading || connected === null ? 'Connecting…' : connected ? 'API connected' : 'Connection issue'}</span></div></header>
+    {conceptsOpen && <Concepts home={onHome} embedded />}
+    <main className="workspace" id="main" ref={consoleMain} tabIndex={-1} hidden={referenceOpen}><header className="page-header"><div><p className="workspace-path">Simulation workspace <span aria-hidden="true">/</span> {view}</p><h1>{view}</h1></div><div className="header-controls">{f?.simulated_time && <span className="sim-clock">Simulated time<br /><b>{formatIST(f.simulated_time)}</b></span>}<label>Feeder<select value={selected} disabled={busy} onChange={e => setSelected(e.target.value)}>{data?.feeders?.length ? data.feeders.map((x: Data) => <option key={x.id}>{x.id}</option>) : <option>{selected}</option>}</select></label><span className={`live${connected === false ? ' offline' : ''}`}>{loading || connected === null ? 'Connecting…' : connected ? 'API connected' : 'Connection issue'}</span></div></header>
       {data?.publicReadOnly && <div className="message" role="status"><b>Public read-only sample.</b> Event controls and saved changes are disabled for all visitors. Run BrownIn locally for the interactive walkthrough. Charts and read-only comparisons use simulated data.</div>}
       {data?.isolatedDemo && !expired && <div className="session-strip"><span><strong>Private demo</strong> · Expires after one hour of inactivity</span><button className="product-link" onClick={restartDemo}>Start a fresh demo</button></div>}
       {error && <div className="message error" role="alert">{error} {expired ? <button disabled={loading || busy} onClick={() => { clearDemoSession(); setLoading(true); void load(); }}>Start a fresh demo</button> : <button disabled={busy} onClick={() => void load()}>Retry connection</button>}</div>}
@@ -567,13 +577,17 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
         <Icon name="check" />{notice.text}
         <button aria-label="Dismiss confirmation" onClick={() => setNotice(null)}><Icon name="close" /></button>
       </div>}
-      {loading && <p role="status">Connecting to the simulation. The first visit may take a minute…</p>}
-      {!loading && !data && !expired && <section className="panel block"><h2>Controller unavailable</h2><p>Use Retry connection to reload the simulation.</p></section>}
+      {!data && <section className="panel block">
+        <h2>{loading ? 'API warming up' : 'Controller unavailable'}</h2>
+        <p role="status">You can review the saved simulation while the API connects. Event controls will appear when the console is ready.</p>
+        <button onClick={onDivision}>Open saved Division benchmark <Icon name="right" /></button>
+        {view === 'Audit & Limits' && <details><summary>Saved recovery and service limits</summary><ServiceEvidence /></details>}
+      </section>}
       {data && <>
         {view === 'Operations' && <>
           <section id="feeder-overview" tabIndex={-1} className="summary-cards ops-metrics" aria-label="Selected feeder metrics"><Metric label="Reduction needed" value={`${number(state?.deficit_kw ?? f.deficit_kw)} kW`} detail={state?.target_phase ? `Phase ${state.target_phase} shortage` : "Forecast shortage on the shared line"} /><Metric label="Safely available" value={`${number((state?.target_phase || state?.equipment_guard) ? proposal?.safely_eligible_kw : f.available_kw)} kW`} detail="Estimated from eligible homes" /><Metric label="Confirmed now" value={`${number(state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0)} kW`} detail={state?.target_phase ? "Estimated on target phase from simulated switches" : "Simulated homes currently on battery"} /><Metric label="Peak confirmed" value={`${number(peakRelief)} kW`} detail={state?.target_phase ? "Highest estimated phase reduction, not measured" : "Highest recorded event snapshot, not a duration guarantee"} /></section>
           <div className="ops-grid">
-            <section id="event-controls" tabIndex={-1} className="panel event-controls"><h2>{eventId ? `Event ${eventId}` : 'Plan a response'}</h2><p className="event-status" data-status={state?.status}>{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Refuse unsafe dispatch' : 'Dispatch recommended'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible homes</p><p>{number(proposal.deficit_kw)} kW requested · {number(state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0)} kW {state?.target_phase ? "estimated on phase" : "confirmed now"} · {number(proposal.expected_relief_kw)} kW proposed</p></>}
+            <section id="event-controls" tabIndex={-1} className="panel event-controls"><h2>{eventId ? `Event ${eventId}` : 'Plan a response'}</h2><p className="event-status" data-status={state?.status}>{state?.status || 'No event yet'}</p>{proposal && <><p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Proposal refuses unsafe dispatch' : 'Dispatch recommended in proposal'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible at proposal</p><p>{number(proposal.deficit_kw)} kW requested · {number(state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0)} kW {state?.target_phase ? "estimated on phase" : "confirmed now"} · {number(proposal.expected_relief_kw)} kW proposed</p></>}
               <div className="event-setup">
               <label>Constraint for next event <select disabled={busy || active} value={targetPhase} onChange={e => setTargetPhase(e.target.value)}><option value="">Feeder shortage</option><option value="A">Transformer phase A</option><option value="B">Transformer phase B</option><option value="C">Transformer phase C</option></select></label>
               {targetPhase && transformerPicker}
@@ -597,6 +611,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
               {targetPhase && <p>This user-set synthetic shortage targets {transformer}, phase {targetPhase}. Phase recharge uses assumed charger connections.</p>}
               {(state?.max_active_kw != null || state?.max_wave_kw != null) && <p>[SIM] Current limits: {state.max_active_kw == null ? 'no total active-load cap' : `${number(state.max_active_kw)} kW total active load`}; {state.max_wave_kw == null ? 'no per-wave cap' : `${number(state.max_wave_kw)} kW added per wave`}. {proposal?.cap_allows_request === false ? 'The initial selection cannot meet the requested reduction within these limits.' : 'The initial selection fits within these limits.'}</p>}
               {state?.solar_scenario && <p>Current event started at 10:00 IST. Assumed grid surplus: {state.solar_scenario === 'sunny' ? '12:00 to 14:00 IST' : 'none on this cloudy day'}.</p>}
+              {active && <p>The final 15-minute delivery step can also run the staged reconnection, advancing the simulated clock further.</p>}
               <div className="actions"><button data-tour="create" className={!active && state?.status !== 'proposed' ? 'primary' : ''} disabled={busy || data?.publicReadOnly || active || !validEventCap || !validWaveCap || (profileModel && !validCapacityFactors) || (!!targetPhase && (!transformer || !Number.isFinite(Number(phaseShortage)) || Number(phaseShortage) <= 0 || Number(phaseShortage) > 10000))} onClick={create}>Create / Propose Event</button><button data-tour="approve" className={state?.status === 'proposed' && proposal?.recommended_action === 'dispatch' ? 'primary' : ''} disabled={busy || data?.publicReadOnly || !proposal || state?.status !== 'proposed' || proposal.recommended_action !== 'dispatch'} onClick={() => eventAction('approve')}>Approve Event</button><button data-tour="step" className={active ? 'primary' : ''} disabled={busy || data?.publicReadOnly || !active} onClick={() => eventAction('step')}>Step +15 min</button><button data-tour="close" disabled={busy || data?.publicReadOnly || !active} onClick={() => eventAction('close')}>Close Event</button><button className="danger" disabled={busy || data?.publicReadOnly || !state || !['proposed', 'approved', 'running'].includes(state.status)} onClick={() => eventAction('abort')}>Emergency Abort</button></div>
             </section>
             <section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} aria-pressed={x.id === selected} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW shortfall</small></span><span className="feeder-event" data-status={x.event_status}>{x.event_status ? x.event_status.replaceAll('_', ' ') : 'No event'}</span></button>)}</section>
@@ -625,7 +640,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
             <p>{state.command_summary.ever_reported_open} devices reported open at least once; {state.command_summary.no_ack} commands received no acknowledgement. Released devices are not counted as currently open. The power figures above use simulated household loads.</p></section>}
           {state?.delivery?.interval_kw?.length > 0 && <UtilityResponse key={`utility-response-${eventId}`} eventId={eventId} phase={state.target_phase} intervalCount={state.delivery.interval_kw.length} />}
           {state?.delivery && !state.target_phase && <Alternatives delivery={state.delivery} target={state.deficit_kw} rebound={state.rebound} />}
-          {!state?.target_phase && <section className="beneficiary"><h2>{number(active ? state.active_homes : proposal?.recruited_homes ?? 0, 0)} homes {active ? 'participating now' : 'proposed'} <Icon name="right" /> {number(active ? state.unbacked_neighbours_protected : proposal?.unbacked_neighbours_protected ?? 0, 0)} modelled homes that could benefit</h2><p>[SIM] The model assumes non-enrolled homes lack backup. Income, actual avoided outages and real-world costs have not been measured.</p></section>}
+          {!state?.target_phase && <section className="beneficiary"><h2>{number(active ? state.active_homes : proposal?.recruited_homes ?? 0, 0)} homes {active ? 'participating now' : 'proposed'} <Icon name="right" /> {number(active ? state.unbacked_neighbours_protected : proposal?.unbacked_neighbours_protected ?? 0, 0)} modelled non-enrolled homes</h2><p>[SIM] This is a household count. Backup ownership, income and avoided outages require separate evidence.</p></section>}
           {state && ['closed', 'aborted'].includes(state.status) && <section id="event-summary" tabIndex={-1} data-tour="summary" className="panel block"><h2>Event summary [SIM]</h2><p>{state.status === 'aborted' ? 'The event was stopped.' : 'The event has finished.'} The forecast {state.target_phase ? `phase ${state.target_phase}` : "feeder"} shortage was {number(state.deficit_kw)} kW. The highest recorded {state.target_phase ? "estimated phase reduction" : "confirmed reduction"} was {number(peakRelief)} kW. This snapshot does not establish coverage throughout the event.</p><p>Open Audit &amp; Limits for the timeline, early releases and receipts.</p></section>}
           <div className="analysis-grid">
             {!state?.target_phase && <section id="forecast" tabIndex={-1} className="panel forecast-panel"><h2>Load, supply & confirmed relief [SIM]</h2><p>{state?.series?.length ? 'Live controller steps, including staggered reconnection' : 'Seeded twin forecast · create an event to see closed-loop steps'}</p><LoadChart points={points} /></section>}
@@ -677,7 +692,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
               {!!Object.keys(changedChecks).length && <span role="status">Unsaved changes</span>}
             </div>
           </>}
-        </section><section id="faults" tabIndex={-1} data-tour="faults" className="panel block"><h2>Fault Queue</h2><p>Urgent repair tickets · synthetic gateway faults</p>{!data.faults.length ? <p className="empty">No gateway-loss tickets. Inject a fault in Operations to exercise the repair queue.</p> : <div className="table-wrap"><table><thead><tr><th>Home</th><th>Priority</th><th>Relay status</th><th>Repair target</th></tr></thead><tbody>{data.faults.map((t: Data) => <tr key={t.id}><td>{t.home_id}</td><td>{t.status}</td><td>{t.relay_state.toUpperCase()} (Fail-safe)</td><td>{t.repair_within_hours}h · {new Date(t.due_ts * 1000).toLocaleString()}</td></tr>)}</tbody></table></div>}</section></>}
+        </section><section id="faults" tabIndex={-1} data-tour="faults" className="panel block"><h2>Fault Queue</h2><p>Urgent repair tickets · synthetic gateway faults</p>{!data.faults.length ? <p className="empty">No gateway-loss tickets. Inject a fault in Operations to exercise the repair queue.</p> : <div className="table-wrap"><table><thead><tr><th>Home</th><th>Priority</th><th>Relay status</th><th>Repair target</th></tr></thead><tbody>{data.faults.map((t: Data) => <tr key={t.id}><td>{t.home_id}</td><td>{t.status}</td><td>{t.relay_state.toUpperCase()} (Fail-safe)</td><td>{t.repair_within_hours}h · {formatIST(t.due_ts * 1000)}</td></tr>)}</tbody></table></div>}</section></>}
         {view === 'Audit & Limits' && <>
           <section className="panel block"><div className="section-title"><h2>Division software business case</h2>
             <button onClick={onDivision}>Open division business case <Icon name="right" /></button></div>
@@ -697,7 +712,9 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
               <tr key={key}><th>{label}</th><td>{number(proof.original[key], 2)}</td><td>{number(proof.replayed?.[key], 2)}</td></tr>)}</tbody></table>
             <p>Energy shifted covers the requested intervals. Battery energy owed also includes discharge losses and power supplied while homes waited to reconnect. The check compares each load reading, recharge curve and household receipt amount.</p></> : <p>Finish an event, then compare its recorded results with a fresh run.</p>}
           </section>
-          <section id="safety-case" tabIndex={-1} className="panel block"><div className="section-title"><h2>Safety Case + Replay [SIM]</h2><button disabled={!data.safety} onClick={() => download(data.safety, `${eventId}-safety-case.json`)}>Download JSON</button></div>{data.safety ? <><dl className="exclusions">{['seed', 'forecast_deficit_kw', 'confirmed_relief_kw', 'recommended_action', 'min_soc_margin', 'unknown_charge_readings', 'max_turns_after', 'failsafe_releases'].map(k => <div key={k}><dt>{k.replaceAll('_', ' ')}</dt><dd>{typeof data.safety[k] === 'number' ? number(data.safety[k], 3) : data.safety[k] ?? 'No dispatch yet'}</dd></div>)}</dl><details><summary>Full SQLite evidence & replay log</summary><pre>{JSON.stringify(data.safety, null, 2)}</pre></details>{state?.rebound && <Recovery model={state.rebound} />}</> : <p className="empty">Create and propose an event in Operations to generate its safety case.</p>}</section>
+          <section id="safety-case" tabIndex={-1} className="panel block"><div className="section-title"><h2>Safety Case + Replay [SIM]</h2><button disabled={!data.safety} onClick={() => download(data.safety, `${eventId}-safety-case.json`)}>Download JSON</button></div>{data.safety ? <><dl className="exclusions">{['seed', 'forecast_deficit_kw', 'confirmed_relief_kw', 'recommended_action', 'min_soc_margin', 'unknown_charge_readings', 'max_turns_after', 'failsafe_releases'].map(k => <div key={k}><dt>{k.replaceAll('_', ' ')}</dt><dd>{typeof data.safety[k] === 'number' ? number(data.safety[k], 3) : data.safety[k] ?? 'No dispatch yet'}</dd></div>)}</dl><details><summary>Full SQLite evidence & replay log</summary><pre>{JSON.stringify(data.safety, null, 2)}</pre></details>{state?.rebound && <button className="product-link" onClick={() => {
+            setView('Operations'); setActiveSection('recharge'); setTour(null); setSectionJump('recharge');
+          }}>Open recharge comparison in Operations <Icon name="right" /></button>}</> : <p className="empty">Create and propose an event in Operations to generate its safety case.</p>}</section>
           {eventId && ['closed','aborted'].includes(state?.status) && <BusinessCase key={eventId} eventId={eventId} open={tourTarget === '[data-tour="business-case"]'} onDivision={onDivision} />}
           <section className="panel block" id="service-evidence" tabIndex={-1} data-tour="service-evidence">
             <h2>Recovery and service limits [SIM]</h2>
@@ -706,14 +723,16 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
           <EvidenceMatrix />
           <TwoEventEvidence />
           <MatchedEvidence />
-          <section id="fairness" tabIndex={-1} className="panel block"><h2>Fairness Counterfactual [SIM]</h2><p>Same seeded synthetic monthly trials for each policy. Turn Gini and blackout counts use separate axes.</p><div className="chart"><ResponsiveContainer width="100%" height={280}><BarChart data={data.evidence.counterfactual}><CartesianGrid vertical={false} /><XAxis dataKey="policy" /><YAxis yAxisId="gini" domain={[0, 1]} /><YAxis yAxisId="blackouts" orientation="right" /><Tooltip /><Legend /><Bar yAxisId="gini" dataKey="turn_gini" name="Turn Gini" fill="#216d60" /><Bar yAxisId="blackouts" dataKey="household_blackouts" name="Household Blackouts [SIM]" fill="#b84936" /></BarChart></ResponsiveContainer></div></section>
-          <section id="receipts" tabIndex={-1} data-tour="receipts" className="panel block"><div className="section-title"><h2>Receipts & Verification</h2><button data-tour="verify" disabled={busy} onClick={() => act(async () => { setVerification(await api('/receipts/verify')); }, 'Hash chain verification completed.').then(ok => { if (ok) advance('[data-tour="verify"]'); })}>Verify Hash Chain</button></div>{verification && <p role="status" className={verification.valid ? '' : 'unsafe'}>{verification.valid ? 'VALID' : 'TAMPERING DETECTED'} · {number(verification.checked, 0)} receipts checked</p>}<p>[SIM] ₹{number(data.credits.total_credit, 2)} earned · {number(data.credits.total_kwh, 3)} kWh confirmed delivery</p>{data.receipts.length ? <div className="table-wrap"><table><thead><tr><th>Home</th><th>kWh</th><th>Minutes</th><th>Credit</th><th>Receipt hash</th></tr></thead><tbody>{data.receipts.map((r: Data) => <tr key={r.id}><td>{r.home_id}</td><td>{number(r.kwh_shifted, 3)}</td><td>{r.minutes}</td><td>₹{number(r.credit, 2)}</td><td><code title={r.receipt_hash}>{r.receipt_hash.slice(0, 16)}…</code></td></tr>)}</tbody></table></div> : <p className="empty">No delivery receipts yet. Step an approved event, then close it to settle confirmed energy.</p>}</section>
-          <section id="scorecard" tabIndex={-1} className="panel block"><h2>Pilot-Readiness Scorecard</h2><dl className="scorecard"><div><dt>Controller & Simulation Evidence</dt><dd>{data.evidence.scorecard.controller} · <a href={`${API}/evidence`} target="_blank" rel="noreferrer">Invariant / API check evidence</a></dd></div><div><dt>Physical Inverter / Lab Evidence</dt><dd>{data.evidence.scorecard.physical_inverter}</dd></div><div><dt>Shadow-Mode Feeder / Field Evidence</dt><dd>{data.evidence.scorecard.shadow_mode}</dd></div></dl><p>Recorded verification: {data.evidence.verification.timestamp ? new Date(data.evidence.verification.timestamp).toLocaleString() : 'Unavailable'} · {data.evidence.verification.pytest_passed_count == null ? 'Test count unavailable' : `${data.evidence.verification.pytest_passed_count} Python tests passed`} · source {data.evidence.verification.source_matches ? 'matches' : 'does not match or is unavailable'}.</p><p>Deployed commit: {data.evidence.verification.deployment_commit || 'Not supplied by host'} · Tested source fingerprint: <code>{data.evidence.verification.source_fingerprint || 'Unavailable'}</code></p><p>Test results describe the saved verification run. A matching fingerprint links its source to this API; physical and field tests remain unverified.</p></section>
+          <section id="fairness" tabIndex={-1} className="panel block"><details><summary>Fixed-seed fairness counterfactual [SIM]</summary><p>A separate fixed experiment. These results do not change with the monthly scenario selector. Turn Gini and blackout counts use separate axes.</p><div className="chart"><ResponsiveContainer width="100%" height={280}><BarChart data={data.evidence.counterfactual}><CartesianGrid vertical={false} /><XAxis dataKey="policy" /><YAxis yAxisId="gini" domain={[0, 1]} /><YAxis yAxisId="blackouts" orientation="right" /><Tooltip /><Legend /><Bar yAxisId="gini" dataKey="turn_gini" name="Turn Gini" fill="#216d60" /><Bar yAxisId="blackouts" dataKey="household_blackouts" name="Household Blackouts [SIM]" fill="#b84936" /></BarChart></ResponsiveContainer></div></details></section>
+          <section id="receipts" tabIndex={-1} data-tour="receipts" className="panel block"><div className="section-title"><h2>Receipts & Verification</h2><button data-tour="verify" disabled={busy} onClick={() => act(async () => { setVerification(await api('/receipts/verify')); }, 'Hash chain verification completed.').then(ok => { if (ok) advance('[data-tour="verify"]'); })}>Verify Hash Chain</button></div>{verification && <p role="status" className={verification.valid ? '' : 'unsafe'}>{verification.valid ? 'VALID' : 'TAMPERING DETECTED'} · {number(verification.checked, 0)} receipts checked</p>}<p>[SIM] ₹{number(data.credits.total_credit, 2)} earned · {number(data.credits.total_kwh, 3)} kWh across all credited intervals, including staged reconnection, at the demo rate of ₹8/kWh.</p>{data.receipts.length ? <div className="table-wrap"><table><thead><tr><th>Home</th><th>kWh</th><th>Minutes</th><th>Credit</th><th>Receipt hash</th></tr></thead><tbody>{data.receipts.map((r: Data) => <tr key={r.id}><td>{r.home_id}</td><td>{number(r.kwh_shifted, 3)}</td><td>{r.minutes}</td><td>₹{number(r.credit, 2)}</td><td><code title={r.receipt_hash}>{r.receipt_hash.slice(0, 16)}…</code></td></tr>)}</tbody></table></div> : <p className="empty">No delivery receipts yet. Step an approved event, then close it to settle confirmed energy.</p>}</section>
+          <section id="scorecard" tabIndex={-1} className="panel block"><h2>Pilot-Readiness Scorecard</h2><dl className="scorecard"><div><dt>Controller & Simulation Evidence</dt><dd>{data.evidence.scorecard.controller} · <a href={`${API}/evidence`} target="_blank" rel="noreferrer">Invariant / API check evidence</a></dd></div><div><dt>Physical Inverter / Lab Evidence</dt><dd>{data.evidence.scorecard.physical_inverter}</dd></div><div><dt>Shadow-Mode Feeder / Field Evidence</dt><dd>{data.evidence.scorecard.shadow_mode}</dd></div></dl><p>Recorded verification: {data.evidence.verification.timestamp ? formatIST(data.evidence.verification.timestamp) : 'Unavailable'} · {data.evidence.verification.pytest_passed_count == null ? 'Test count unavailable' : `${data.evidence.verification.pytest_passed_count} Python tests passed`} · source {data.evidence.verification.source_matches ? 'matches' : 'does not match or is unavailable'}.</p><p>Deployed commit: {data.evidence.verification.deployment_commit || 'Not supplied by host'} · Tested source fingerprint: <code>{data.evidence.verification.source_fingerprint || 'Unavailable'}</code></p><p>Test results describe the saved verification run. A matching fingerprint links its source to this API; physical and field tests remain unverified.</p></section>
           <section className="panel block" id="pilot-path" tabIndex={-1} data-tour="pilot-path"><h2>What would it take to test this for real?</h2><p>These are proposed gates for discussion, not approvals or evidence that a pilot has happened. The DISCOM must retain independent operational control and decide whether the next stage is justified.</p><div className="table-wrap"><table><thead><tr><th>Stage &amp; responsible parties</th><th>Evidence needed before advancing</th><th>Stop or do not advance if</th></tr></thead><tbody><tr><th>1. Read-only study<br/><small>DISCOM and study team</small></th><td data-label="Evidence needed">Check feeder need and alternatives using authorized data; assess household consent, compatible equipment, costs and a utility-defined baseline. Agree measurable success and affordability targets before testing; do not assume nonparticipants pay.</td><td data-label="Stop or do not advance">Data, approvals, household safeguards or a credible use case are missing; expected value does not justify the cost.</td></tr><tr><th>2. Qualified lab<br/><small>Independent lab, OEM and utility</small></th><td data-label="Evidence needed">Test a specific approved inverter and isolation interface. Independently verify reserve, switching, communications loss, stop commands, reconnection and metering against agreed limits.</td><td data-label="Stop or do not advance">Any unsafe state, failed isolation or stop behaviour, unexplained measurement difference, or missing independent sign-off.</td></tr><tr><th>3. Utility-approved pilot<br/><small>DISCOM, approved operator, OEM and consenting homes</small></th><td data-label="Evidence needed">Only after lab approval: define scope, consent and opt-out, independent monitoring, fallback, compensation, target thresholds and who can stop the trial. Compare measured outcomes with the agreed baseline.</td><td data-label="Stop or do not advance">Consent is withdrawn, a safety or reserve limit is breached, the fallback fails, or agreed measurement, household experience or affordability targets are missed.</td></tr></tbody></table></div><p>Neither lab nor field validation is established. Proposed metrics and thresholds require the responsible utility, independent testers and participating households to agree them in advance.</p></section>
-          <section id="limits" tabIndex={-1} className="panel block limits"><h2>Honest Limits</h2><ul>{data.evidence.limits.split('\n').filter((line: string) => line.startsWith('- ')).map((line: string) => <li key={line}>{line.slice(2)}</li>)}</ul></section>
+          <section id="limits" tabIndex={-1} className="panel block limits"><h2>Honest Limits</h2>
+            <p>BrownIn simulates switching and charging. Field measurements, equipment validation and deployment approval are still required.</p>
+            <details><summary>Full assumptions and limitations</summary><ul>{data.evidence.limits.split('\n').filter((line: string) => line.startsWith('- ')).map((line: string) => <li key={line}>{line.slice(2)}</li>)}</ul></details></section>
         </>}
       </>}
-      {!divisionOpen && data && tour !== null && <Walkthrough index={tour} busy={busy}
+      {!referenceOpen && data && tour !== null && <Walkthrough index={tour} busy={busy}
         action={tourActions.has(tourTarget)}
         hint={walkthroughHint()}
         move={offset => go(tour + offset)} exit={() => setTour(null)} />}
@@ -756,9 +775,13 @@ function HouseholdPreferences({home, disabled, hindi, save}: {
   </section>;
 }
 
+const ist = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit',
+  month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+function formatIST(value: string | number) { return `${ist.format(new Date(value))} IST`; }
+
 function Metric({ label, value, detail }: { label: string; value: string; detail: string }) { return <article className="summary"><span>{label}</span><h2>{value}</h2><p>{detail}</p></article>; }
 function LoadChart({ points }: { points: Data[] }) {
-  return <div className="chart"><ResponsiveContainer width="100%" height={280}><ComposedChart data={points} margin={{ left: -10, right: 10, top: 10 }}><CartesianGrid vertical={false} stroke="#d9e5e0" /><XAxis dataKey="timestamp" tickFormatter={t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} minTickGap={40} /><YAxis /><Tooltip labelFormatter={t => new Date(t).toLocaleString()} /><Legend /><Line isAnimationActive={false} dataKey="forecast_net_load_kw" name="Forecast Net Load" stroke="#2d84af" dot={false} strokeWidth={2} /><Line isAnimationActive={false} dataKey="available_supply_kw" name="Available Supply" stroke="#607468" strokeDasharray="5 5" dot={false} /><Line isAnimationActive={false} dataKey="post_brownin_net_load_kw" name="Post-BrownIn Net Load" stroke="#16804d" dot={false} strokeWidth={3} /></ComposedChart></ResponsiveContainer></div>;
+  return <div className="chart"><ResponsiveContainer width="100%" height={280}><ComposedChart data={points} margin={{ left: -10, right: 10, top: 10 }}><CartesianGrid vertical={false} stroke="#d9e5e0" /><XAxis dataKey="timestamp" tickFormatter={t => new Date(t).toLocaleTimeString('en-IN', { timeZone:'Asia/Kolkata', hour:'2-digit', minute:'2-digit', hourCycle:'h23' })} minTickGap={40} /><YAxis /><Tooltip labelFormatter={t => formatIST(t)} /><Legend /><Line isAnimationActive={false} dataKey="forecast_net_load_kw" name="Forecast Net Load" stroke="#2d84af" dot={false} strokeWidth={2} /><Line isAnimationActive={false} dataKey="available_supply_kw" name="Available Supply" stroke="#607468" strokeDasharray="5 5" dot={false} /><Line isAnimationActive={false} dataKey="post_brownin_net_load_kw" name="Post-BrownIn Net Load" stroke="#16804d" dot={false} strokeWidth={3} /></ComposedChart></ResponsiveContainer></div>;
 }
 function ReboundChart({ points }: { points: Data[] }) { return <div className="chart"><ResponsiveContainer width="100%" height={230}><ComposedChart data={points}><CartesianGrid vertical={false} /><XAxis dataKey="minute" unit=" min" /><YAxis unit=" kW" /><Tooltip /><Legend /><Line dataKey="unstaggered_rebound_kw" name="Unstaggered Rebound" stroke="#b84936" /><Line dataKey="staggered_rebound_kw" name="Staggered Rebound" stroke="#216d60" /></ComposedChart></ResponsiveContainer></div>; }
 function download(data: Data, name: string) { const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); const link = document.createElement('a'); link.href = url; link.download = name; link.click(); URL.revokeObjectURL(url); }
@@ -814,7 +837,7 @@ function DeadlineComparison({ model }: { model: Data }) {
     <h4>Household recharge deadlines [SIM]</h4>
     <p>For homes that used battery energy and have a saved deadline, compare whether the battery energy used in this event is replaced by their deadline. Deadlines start after all homes reconnect. A missed deadline means energy remained at that time, even if it was restored later.</p>
     <div className="table-wrap"><table><thead><tr><th>Policy</th><th>Met / set</th><th>Missed</th><th>No deadline</th></tr></thead><tbody>
-      {rows.map(row => <tr key={row.key}><th>{model.kind === 'phase' && row.key === 'feeder_aware' ? 'Phase-aware' : row.label}</th><td>{row.data.met} / {row.data.known}</td><td>{row.data.missed}</td><td>{row.data.unknown}</td></tr>)}
+      {rows.map(row => <tr key={row.key}><th>{model.kind === 'phase' && row.key === 'feeder_aware' ? 'Phase-aware' : row.label}</th><td>{row.data.known ? `${row.data.met} / ${row.data.known}` : 'Not assessed'}</td><td>{row.data.known ? row.data.missed : '—'}</td><td>{row.data.unknown}</td></tr>)}
     </tbody></table></div>
     <details><summary>See homes and deadlines</summary>
       {rows.map(row => <div key={row.key}><h4>{model.kind === 'phase' && row.key === 'feeder_aware' ? 'Phase-aware' : row.label}</h4>
@@ -1212,6 +1235,10 @@ function MatchedEvidence() {
 }
 
 
+function signedOutcome(value: number) {
+  return `${value < 0 ? 'Loss ' : value > 0 ? 'Surplus ' : ''}₹${number(Math.abs(value),2)}`;
+}
+
 function BusinessCase({ eventId, open, onDivision }: { eventId: string; open: boolean; onDivision: () => void }) {
   const fields = [['credit_rate','Household credit (₹/kWh)','8'],['energy_rate','Electricity cost (₹/kWh)','8'],['wear_rate','Battery wear (₹/battery kWh)','1'],['benefit_rate','Utility value (₹/kWh delivered)','10'],['fee','Aggregator fee (₹/event)','100'],['annual_events','Events per year','20'],['install','Installation cost (₹)','50000'],['lifetime','Installation life (years)','5'],['om','Annual operation and verification (₹)','5000'],['firm_kw','Assumed firm capacity (kW)','30'],['cost_low_factor','Low cost multiplier (0–1)','0.5'],['cost_high_factor','High cost multiplier (1–10)','1.5']] as const;
   const [costDimension,setCostDimension]=useState('all');
@@ -1242,7 +1269,7 @@ function BusinessCase({ eventId, open, onDivision }: { eventId: string; open: bo
     </details>
     {!valid && <p role="status">Check the financial assumptions before calculating.</p>}
     {error && <p role="alert">{error}</p>}
-  {result && <><p>This event delivered {number(result.delivered_kwh,2)} kWh. Restoring {number(result.battery_kwh,2)} battery kWh is projected to draw {number(result.grid_kwh,2)} kWh; incremental energy above direct grid supply is {number(result.incremental_loss_kwh,2)} kWh.</p><div className="table-wrap"><table><thead><tr><th>Program size</th><th>Delivered per event</th><th>Assumed firm capacity</th><th>Events/year</th><th>DISCOM net</th><th>Aggregator net</th><th>Household net</th><th>Combined net</th><th>Break-even events/year</th><th>Cost / assumed firm kW-year</th></tr></thead><tbody>{result.cases.map((row:Data)=><tr key={row.name}><th>{row.name} ({number(row.size_factor,1)}×)</th><td>{number(row.delivered_per_event_kwh,2)} kWh</td><td>{number(row.assumed_firm_kw,2)} kW</td><td>{number(row.events,1)}</td><td>₹{number(row.utility_net,2)}</td><td>₹{number(row.aggregator_net,2)}</td><td>₹{number(row.household_net,2)}</td><td>₹{number(row.combined_net,2)}</td><td>{row.break_even_events == null ? 'Not achievable' : number(row.break_even_events,1)}</td><td>{row.cost_per_firm_kw_year == null ? 'Unavailable' : `₹${number(row.cost_per_firm_kw_year,2)}`}</td></tr>)}</tbody></table></div><p>Combined break-even: {result.break_even_events == null ? 'not achievable with these per-event assumptions' : `${number(result.break_even_events,1)} events per year`}. Cost per firm kW-year uses assumed capacity, not measured firm performance.</p><h3>What if costs change?</h3><p>At base program size and event frequency, vary the selected cost using the multipliers above. All other costs, credits, fees, utility value and capacity remain unchanged.</p><div className="table-wrap"><table><thead><tr><th>Cost case</th><th>Cost multiplier</th><th>DISCOM net / year</th><th>Aggregator net / year</th><th>Household net / year</th><th>Combined net / year</th><th>Break-even events / year</th><th>Cost / assumed firm kW-year</th></tr></thead><tbody>{result.cost_sensitivity.map((row:Data)=><tr key={row.name}><th>{row.name}</th><td>{number(row.cost_factor,2)}×</td><td>₹{number(row.utility_net,2)}</td><td>₹{number(row.aggregator_net,2)}</td><td>₹{number(row.household_net,2)}</td><td>₹{number(row.combined_net,2)}</td><td>{row.break_even_events == null ? 'Not achievable' : number(row.break_even_events,1)}</td><td>{row.cost_per_firm_kw_year == null ? 'Unavailable' : `₹${number(row.cost_per_firm_kw_year,2)}`}</td></tr>)}</tbody></table></div></>}
+  {result && <><p>This event delivered {number(result.delivered_kwh,2)} kWh. Restoring {number(result.battery_kwh,2)} battery kWh is projected to draw {number(result.grid_kwh,2)} kWh; incremental energy above direct grid supply is {number(result.incremental_loss_kwh,2)} kWh.</p><div className="table-wrap"><table><thead><tr><th>Program size</th><th>Delivered per event</th><th>Assumed firm capacity</th><th>Events/year</th><th>DISCOM net</th><th>Aggregator net</th><th>Household net</th><th>Combined net</th><th>Break-even events/year</th><th>Cost / assumed firm kW-year</th></tr></thead><tbody>{result.cases.map((row:Data)=><tr key={row.name}><th>{row.name} ({number(row.size_factor,1)}×)</th><td>{number(row.delivered_per_event_kwh,2)} kWh</td><td>{number(row.assumed_firm_kw,2)} kW</td><td>{number(row.events,1)}</td><td>{signedOutcome(row.utility_net)}</td><td>{signedOutcome(row.aggregator_net)}</td><td>{signedOutcome(row.household_net)}</td><td>{signedOutcome(row.combined_net)}</td><td>{row.break_even_events == null ? 'Not achievable' : number(row.break_even_events,1)}</td><td>{row.cost_per_firm_kw_year == null ? 'Unavailable' : `₹${number(row.cost_per_firm_kw_year,2)}`}</td></tr>)}</tbody></table></div><p>Combined break-even: {result.break_even_events == null ? 'not achievable with these per-event assumptions' : `${number(result.break_even_events,1)} events per year`}. Cost per firm kW-year uses assumed capacity, not measured firm performance.</p><button onClick={() => download(result, 'brownin-legacy-dispatch-economics.json')}>Download signed calculation</button><h3>What if costs change?</h3><p>At base program size and event frequency, vary the selected cost using the multipliers above. All other costs, credits, fees, utility value and capacity remain unchanged.</p><div className="table-wrap"><table><thead><tr><th>Cost case</th><th>Cost multiplier</th><th>DISCOM net / year</th><th>Aggregator net / year</th><th>Household net / year</th><th>Combined net / year</th><th>Break-even events / year</th><th>Cost / assumed firm kW-year</th></tr></thead><tbody>{result.cost_sensitivity.map((row:Data)=><tr key={row.name}><th>{row.name}</th><td>{number(row.cost_factor,2)}×</td><td>{signedOutcome(row.utility_net)}</td><td>{signedOutcome(row.aggregator_net)}</td><td>{signedOutcome(row.household_net)}</td><td>{signedOutcome(row.combined_net)}</td><td>{row.break_even_events == null ? 'Not achievable' : number(row.break_even_events,1)}</td><td>{row.cost_per_firm_kw_year == null ? 'Unavailable' : `₹${number(row.cost_per_firm_kw_year,2)}`}</td></tr>)}</tbody></table></div></>}
   <p>Low and high program-size cases assume 50% and 150% of this event’s delivered energy, battery energy, losses and firm capacity. Events per year, per-event fee, rates and total fixed costs stay the same. This linear scaling is hypothetical; it is not a new simulation or a measured participation estimate. Credits and aggregator fees are transfers between stakeholders and cancel in combined net. Households bear the assumed incremental electricity and wear costs. Installation is spread evenly over its assumed life; financing, taxes and other costs are excluded. No real payment or utility benefit is established.</p>    </details>
   </section>;
 }

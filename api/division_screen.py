@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from scenarios.division_business import ADDENDUM, CFP, GRANT_CAP_RS, contract
+from verification import source_fingerprint
 
 
 TATA = ('https://www.tatapower.com/tenders/tender-listing/corrigendum-document/'
@@ -48,6 +49,7 @@ def screen(inputs):
         'max_rate': contract(**options, award_limit=GRANT_CAP_RS),
     }
     return dict(
+        source_fingerprint=source_fingerprint(),
         decision='Procurement not qualified', reason='Verify feeder savings and obtain equipment quotes and utility approval.',
         annual_verified_value_rs=None, existing_grant_award_rs=0, quoted_costs=False,
         sources={'addendum': ADDENDUM, 'call': CFP, 'tata': TATA},
