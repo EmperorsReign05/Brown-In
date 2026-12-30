@@ -1,7 +1,7 @@
 {
   "passed": true,
-  "source_fingerprint": "4e74b0b0b608afe2473ba05c891c4e61993808888d95b5298194a73b1163c290",
-  "timestamp": "2026-12-30T05:29:33.450411+00:00",
+  "source_fingerprint": "c88064c5feab3dcdc5bd597f9ea5e8433c4ce42b764fb564ce088ae377aa9715",
+  "timestamp": "2026-12-30T06:53:43.547771+00:00",
   "checks": [
     {
       "name": "Full pytest suite",
@@ -13,7 +13,7 @@
         "-q"
       ],
       "exit_code": 0,
-      "output": "........................................................................ [ 27%]\n........................................................................ [ 54%]\n........................................................................ [ 81%]\n.................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\windows-python\\tools\\Lib\\site-packages\\fastapi\\testclient.py:1\n  .\\.venv\\windows-python\\tools\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n265 passed, 1 warning in 334.63s (0:05:34)\n"
+      "output": "........................................................................ [ 27%]\n........................................................................ [ 54%]\n........................................................................ [ 81%]\n.................................................                        [100%]\n============================== warnings summary ===============================\n.venv\\windows-python\\tools\\Lib\\site-packages\\fastapi\\testclient.py:1\n  .\\.venv\\windows-python\\tools\\Lib\\site-packages\\fastapi\\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.\n    from starlette.testclient import TestClient as TestClient  # noqa\n\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\n265 passed, 1 warning in 257.84s (0:04:17)\n"
     },
     {
       "name": "Controller selfcheck",
@@ -32,7 +32,7 @@
         "results"
       ],
       "exit_code": 0,
-      "output": "Windows native execution of Makefile results recipes\npython brownin_v2.py\n[SIM] done\n\npython scenarios/run.py\n[SIM] done\n\npython scenarios/sensitivity.py\n[SIM] done\n\npython scenarios/forecast_benchmark.py\n{\n  \"label\": \"[SIM]\",\n  \"method\": \"gradient_boosted_stumps\",\n  \"persistence\": {\n    \"mae_kw\": 5.081\n  },\n  \"gradient_boosting\": {\n    \"mae_kw\": 3.773,\n    \"bias_kw\": 0.511,\n    \"uncertainty_p90_kw\": 7.841\n  },\n  \"held_out\": {\n    \"train_rows\": 1619,\n    \"test_rows\": 540\n  },\n  \"upgrade_wins\": true\n}\n"
+      "output": "[SIM] done\n\n[SIM] done\n\n[SIM] done\n\n{\n  \"label\": \"[SIM]\",\n  \"method\": \"gradient_boosted_stumps\",\n  \"persistence\": {\n    \"mae_kw\": 5.081\n  },\n  \"gradient_boosting\": {\n    \"mae_kw\": 3.773,\n    \"bias_kw\": 0.511,\n    \"uncertainty_p90_kw\": 7.841\n  },\n  \"held_out\": {\n    \"train_rows\": 1619,\n    \"test_rows\": 540\n  },\n  \"upgrade_wins\": true\n}\n"
     },
     {
       "name": "Frontend type check",
@@ -56,7 +56,7 @@
         "web"
       ],
       "exit_code": 0,
-      "output": "\n> brownin-web@0.1.0 build\n> vite build\n\nvite v7.3.8 building client environment for production...\ntransforming...\n\u00e2\u0153\u201c 469 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                              0.44 kB \u00e2\u201d\u201a gzip:   0.29 kB\ndist/assets/DivisionScreen-D3nMHWbd.css      4.11 kB \u00e2\u201d\u201a gzip:   1.35 kB\ndist/assets/index-CCrWVylm.css              46.37 kB \u00e2\u201d\u201a gzip:  10.63 kB\ndist/assets/DivisionScreen-R3RQKNyh.js      23.97 kB \u00e2\u201d\u201a gzip:   7.91 kB\ndist/assets/index-Bns-WVDh.js            1,307.62 kB \u00e2\u201d\u201a gzip: 287.59 kB\n\n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n\u00e2\u0153\u201c built in 15.17s\n"
+      "output": "\n> brownin-web@0.1.0 build\n> vite build\n\nvite v7.3.8 building client environment for production...\ntransforming...\n\u00e2\u0153\u201c 469 modules transformed.\nrendering chunks...\ncomputing gzip size...\ndist/index.html                              0.44 kB \u00e2\u201d\u201a gzip:   0.30 kB\ndist/assets/DivisionScreen-D3nMHWbd.css      4.11 kB \u00e2\u201d\u201a gzip:   1.35 kB\ndist/assets/index-CCrWVylm.css              46.37 kB \u00e2\u201d\u201a gzip:  10.63 kB\ndist/assets/DivisionScreen-Darb3NtA.js      23.97 kB \u00e2\u201d\u201a gzip:   7.91 kB\ndist/assets/index-BchVRAwK.js            1,307.64 kB \u00e2\u201d\u201a gzip: 287.60 kB\n\n(!) Some chunks are larger than 500 kB after minification. Consider:\n- Using dynamic import() to code-split the application\n- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks\n- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.\n\u00e2\u0153\u201c built in 12.23s\n"
     }
   ]
 }

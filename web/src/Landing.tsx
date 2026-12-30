@@ -56,14 +56,14 @@ function Explainer() {
 
   return <>
     <button className="film-poster" onClick={watch} aria-haspopup="dialog"
-      aria-label="Play How BrownIn works, 2 minutes 10 seconds">
+      aria-label="Play How BrownIn works, 4 minutes 35 seconds">
       <img src="/brownin-poster.jpg" width="1920" height="1080" alt="" />
       <span className="film-title">
         <svg viewBox="0 0 44 44" width="44" height="44" aria-hidden="true">
           <circle cx="22" cy="22" r="22" fill="#ffc248" />
           <path d="M18 13 L32 22 L18 31 Z" fill="#103c32" />
         </svg>
-        How BrownIn works <time dateTime="PT2M10S">2:10</time>
+        How BrownIn works <time dateTime="PT4M35S">4:35</time>
       </span>
     </button>
     <dialog className="film-player" ref={dialog} aria-label="How BrownIn works"
@@ -76,7 +76,7 @@ function Explainer() {
       <video ref={player} controls playsInline preload="none" poster="/brownin-poster.jpg"
         aria-label="BrownIn animated explainer" src="/brownin.mp4"
         onEnded={() => setEnded(true)} onPlay={() => setEnded(false)} onError={() => setFailed(true)}>
-        <track kind="captions" label="English" srcLang="en" src="/brownin.en.vtt" />
+        <track kind="captions" label="English" srcLang="en" src="/brownin.en.vtt" default />
       </video>
       {(ended || failed) && <div className="film-toolbar">
         <span>{failed ? 'Video unavailable.' : 'Try the simulation yourself.'}</span>

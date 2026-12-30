@@ -66,3 +66,109 @@ When clouds move in, there's less to share.
 00:02:06.000 --> 00:02:09.500
 How much backup will be ready next time?
 
+00:02:10.160 --> 00:02:15.480
+That depends on how quickly each battery can
+charge, and how much room the line has.
+
+00:02:15.860 --> 00:02:21.180
+Take two neighbours. One needs backup in an
+hour. The other can wait.
+
+00:02:21.560 --> 00:02:25.080
+A simple timer gives each home a turn.
+
+00:02:25.460 --> 00:02:31.680
+BrownIn also checks which home needs that turn
+first, and what the line can carry.
+
+00:02:32.060 --> 00:02:36.480
+Now zoom out. Several neighbourhoods share
+the same feeder.
+
+00:02:36.860 --> 00:02:43.180
+In a separate simulation, we replayed twenty-four
+cases with the same chargers and deadlines.
+
+00:02:43.560 --> 00:02:47.980
+We compared BrownIn with a carefully tuned
+staggered schedule.
+
+00:02:48.360 --> 00:02:54.580
+Whenever the line ran out of room, we counted
+the extra help the utility would need.
+
+00:02:54.960 --> 00:03:00.380
+BrownIn cut that need by just over thirty
+kilowatt hours across the test.
+
+00:03:00.760 --> 00:03:05.080
+But both schedules missed the same hundred
+and twelve deadlines.
+
+00:03:05.460 --> 00:03:09.880
+Eight slow chargers kept falling behind,
+even at full speed.
+
+00:03:10.260 --> 00:03:15.580
+When we simulated faster replacements, both
+schedules met every deadline.
+
+00:03:15.960 --> 00:03:20.380
+So where does the software help? Watch this
+short surge.
+
+00:03:20.760 --> 00:03:25.180
+Move a little charging past the surge, and
+there's room again.
+
+00:03:25.560 --> 00:03:29.880
+Stretch the congestion to three hours, and
+the advantage disappears.
+
+00:03:30.260 --> 00:03:34.680
+The operator still needs another way to
+cover the gap.
+
+00:03:35.060 --> 00:03:41.380
+Before paying for software, a utility can replay both
+schedules against its own meter readings.
+
+00:03:41.760 --> 00:03:47.080
+Check each home's reserve, count late recoveries,
+and verify the difference independently.
+
+00:03:47.460 --> 00:03:51.880
+That's the idea behind a pilot across one
+distribution division.
+
+00:03:52.260 --> 00:03:58.580
+The utility pays for integration, then renews a
+software licence if the savings justify it.
+
+00:03:58.960 --> 00:04:03.280
+The calculation includes equipment,
+support, and payments to households.
+
+00:04:03.660 --> 00:04:06.450
+Take a hundred sites, with no grant.
+
+00:04:06.520 --> 00:04:10.980
+Suppose the annual benefit is twenty-two
+and a half lakh rupees.
+
+00:04:11.360 --> 00:04:15.680
+Over the full term, we'd need about six
+lakh more each year.
+
+00:04:16.060 --> 00:04:21.380
+What could close that gap? A local upgrade
+the utility can safely postpone.
+
+00:04:21.760 --> 00:04:28.080
+We'd need real costs, compatible chargers, and proof
+that simpler timers couldn't do the same job.
+
+00:04:28.460 --> 00:04:34.780
+Open the Division business case in BrownIn. Try your
+own numbers, and see where it makes sense.
+
