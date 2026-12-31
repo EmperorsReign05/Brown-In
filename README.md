@@ -6,16 +6,20 @@ BrownIn is an interactive distribution grid simulator. When a local line is shor
 
 [Open BrownIn](https://brown-in.netlify.app/) · [Quick walkthrough](https://brown-in.netlify.app/?view=review) · [Full walkthrough](https://brown-in.netlify.app/?view=tour) · [Failure walkthrough](https://brown-in.netlify.app/?view=failure) · [Operations](https://brown-in.netlify.app/?view=console)
 
-The homepage includes a 2-minute 10-second animated explanation with English captions. The simulation uses synthetic households, emulated relays and a SQLite event history. The proposed hardware needs independent testing. No live utility equipment, customer accounts or payments are connected.
+The homepage includes a 4-minute 35-second animated explanation with English captions. The simulation uses synthetic households, emulated relays and a SQLite event history. The proposed hardware needs independent testing. No live utility equipment, customer accounts or payments are connected.
+
+![BrownIn Operations console showing the selected feeder, power estimates and event controls](docs/images/operations-console.png)
 
 ## Start here
 
 | Route | What to try | What to look for |
 | --- | --- | --- |
-| Quick walkthrough | Follow eight decisions on F-12 Phase A | A refused request, a smaller trial, a device failure, recharge and the business case |
-| Full walkthrough | Follow 29 cards across the console | Household choices, operator controls, field records and audit evidence |
+| Quick walkthrough | Follow seven guided actions and review the F-12 Phase A summary | A refused request, a smaller trial, a device failure, recharge and the business case |
+| Full walkthrough | Follow 31 cards across the console | Household choices, operator controls, field records and audit evidence |
 | Failure walkthrough | Pick one fault and repeat with a fresh trial | Which home leaves, how much relief remains and whether the event can be replayed |
-| Operations | Set up your own event | Compare the request, the proposal and the reduction actually delivered |
+| Operations | Set up your own event | Compare the request, the proposal and simulated delivery |
+| [Division business case](https://brown-in.netlify.app/?view=division) | Compare charging policies and adjust illustrative costs | See when a utility software contract could cover its costs |
+| [Help & Concepts](https://brown-in.netlify.app/?view=concepts) | Search the glossary | Look up grid, battery, audit and pricing terms |
 
 Quick and Failure each start a separate temporary experiment. Full uses your console state. Choose **Start a fresh demo** in the hosted console before repeating the Full walkthrough from its original conditions.
 
@@ -42,9 +46,9 @@ The feeder-wide requests differ from the single-phase example below. The base se
 5. **Close the event.** Immediate charging would peak at 47.90 kW on Phase A. With charging constrained by available capacity, the peak falls to 44.56 kW. Both exceed the 33.01 kW limit because other demand already exceeds it.
 6. **Compare recovery strategies.** Check sunny and cloudy projections for homes with and without panels. Inspect the gap if another shortage arrives after an hour.
 7. **Verify replay.** Repeat the recorded actions from the same starting conditions.
-8. **Calculate annual economics.** Open the assumptions and downside cases. The commercial example uses a separate feeder-wide service.
+8. **Review the trial.** Read the safety, reliability and recovery findings, then open the Division business case for the separate portfolio benchmark and pricing model.
 
-These rounded values describe a fresh seeded run. The [animation](web/public/brownin.mp4) illustrates the same trial. The [English captions](web/public/brownin.en.vtt) contain its narration.
+These rounded values describe a fresh seeded run. The [animation](web/public/brownin.mp4) includes an illustration of this trial and a separate discussion of division-level charging. The [English captions](web/public/brownin.en.vtt) contain its narration.
 
 ## Run the Full walkthrough
 
@@ -90,17 +94,37 @@ The solar-aware comparison models rooftop surplus for equipped homes and assumed
 
 **Apply recharge** saves the selected recovery interval. The solar and second-shortage comparisons are projections. The second-shortage exercise carries charge forward and tests another request. The household backup estimate assumes a constant backed load.
 
+## Charging benchmark
+
+The [Division business case](https://brown-in.netlify.app/?view=division) compares BrownIn charge-only scheduling with tuned staggering over 24 matched synthetic windows for a 120-home portfolio. Each comparison uses the same equipment, inputs and household recovery deadlines.
+
+| Charger configuration | Utility relief needed with staggering | Utility relief needed with BrownIn | Deadline misses per policy |
+| --- | ---: | ---: | ---: |
+| Existing chargers | 858.95 kWh | 828.70 kWh | 112 each |
+| Same eight modelled charger upgrades | 863.12 kWh | 831.61 kWh | 0 each |
+
+With the same upgrades, BrownIn reduces the simulated relief requirement by **31.51 kWh (3.65%)**. The 45-minute surge benchmark showed a 2.71% reduction overall. In the separate three-hour sustained-congestion benchmark, scheduling produced no additional reduction over staggering. The relief requirement includes the initial shortage as well as overload during recharge. These totals cover the simulated windows. [Machine-readable benchmark](scenarios/portfolio-evidence.json)
+
+![Division benchmark showing utility relief and missed deadlines for both charging policies](docs/images/division-replay.png)
+
 ## Business case
 
-The proposed service uses compatible equipment already in place. The DISCOM pays for verified reductions and an aggregator operates the programme. Households earn credits and bear extra recharge losses and battery wear. The commercial screen compares three annual balances.
+BrownIn’s proposed customer is a distribution utility or its integration partner. The software coordinates charging on compatible equipment. The commercial model separates a one-time implementation from recurring licence and support costs. It accounts for equipment, verification, household compensation and independent utility fallback. A utility would compare these costs with verified incremental value over the best feasible alternative.
 
-- **DISCOM** receives the assumed value of delivered relief and pays household credits and the aggregator fee.
-- **Aggregator** earns the event fee and pays annual operating costs plus annualised setup costs.
-- **Households** receive credits and pay for incremental electricity losses and wear. The result pools all participating homes.
+| Reference pricing assumption | Illustrative value |
+| --- | ---: |
+| Six-month pilot across 100 hypothetical sites | ₹50.55 lakh |
+| Annual licence floor | ₹9.30 lakh |
+| Annual utility value required for the pilot plus five renewals, with no aid | ₹28.59 lakh |
+| Annual utility value required with maximum illustrative aid | ₹20.05 lakh |
 
-The base illustration assumes 40 events per year, ₹170 per event, ₹10,000 setup spread over five years and ₹3,000 annual operations and verification. Assumed values per kWh are ₹12 for utility relief, ₹5 for household credit, ₹8 for extra electricity and ₹1 per battery kWh for wear. The console's simulated receipt rate is separately set at ₹8 per shifted kWh.
+The default no-aid scenario assumes ₹22.50 lakh of annual utility value and falls ₹6.09 lakh per year short of its hurdle. Change the assumptions in the Division screen to see the resulting fee ceiling and funding gap. The prototype cost ₹0 in direct spending using free tiers and simulated hardware. The pilot estimates still require supplier quotes, feeder data and a measured comparison against simple staggering. [Pricing model](scenarios/division_business.py)
 
-The commercial screen caps payable delivery at 30 kWh and uses the lowest delivered energy across five seeded runs. It prices recovery using the largest draw. Try lower participation, reduced payment and higher fixed costs. New hardware, actual tariffs and individual compensation require separate validation. The small Phase A trial has its own calculator in Audit & Limits.
+Audit & Limits includes a separate **dispatch cost stress test** for repeated battery discharge. Its event payment assumptions and simulated receipt credits are separate from the Division licence.
+
+## System architecture
+
+The React console sends requests to FastAPI. The controller checks eligibility and advances approved events using in-process gateway and relay emulation. The scheduler projects charging under feeder and phase constraints. SQLite stores the demo state, operator actions, and receipt chain used for verification and replay. The dashboard can show bundled, read-only evidence while the live API starts. [Architecture diagram](docs/architecture.mmd)
 
 ## Local setup
 
@@ -162,7 +186,7 @@ With both flags unset, Operations uses a shared local SQLite database at `browni
 
 ## Sessions and deployment
 
-The [hosted frontend](https://brown-in.netlify.app/) uses Netlify and the [API](https://brown-in.onrender.com/healthz) uses Render. The landing page checks API readiness while visitors read. A cold start can delay the first action. If the console reports a connection problem, use **Retry connection**.
+The [hosted frontend](https://brown-in.netlify.app/) uses Netlify and the [API](https://brown-in.onrender.com/healthz) uses Render. The landing page checks API readiness while visitors read. A cold start can delay the first action. Saved benchmark and pricing examples can remain available while the API starts. Live simulation actions require an active session. Use **Retry connection** if the console reports a connection problem.
 
 - **Private demo** — The API creates a temporary SQLite database and returns a token. The console stores it in session storage and sends it in `X-BrownIn-Session`. Reloading the same tab can resume the event. A fresh demo starts from the seed.
 - **Expiry** — Sessions expire after an hour without requests. A process restart also clears them. The console replaces an expired session with a fresh simulation. Quick and Failure offer a fresh trial when their session is lost.
@@ -245,6 +269,10 @@ python -m api.second_shortage path/to/comparison.json
 
 The monthly comparison resets charge for each event. The two-event experiment carries charge through recovery. The three-day stress case models no recharge and refuses the third day. These experiments answer different questions.
 
-## Limits
+## Scope and validation
 
 The results describe synthetic inputs and emulated devices. Real deployment would require verified topology, equipment compatibility, household consent, independent lab testing, measured baselines and utility approval. See the [model assumptions and limitations](docs/limits.md) before interpreting the results.
+
+## Licence
+
+BrownIn is licensed under the [MIT License](LICENSE).
