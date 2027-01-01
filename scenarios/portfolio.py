@@ -19,6 +19,7 @@ from verification import source_fingerprint
 ETA = CHARGE_EFFICIENCY
 INV = DISCHARGE_EFFICIENCY
 EPS = 1e-7
+FORECAST_MARGIN_KW = 1.8
 POLICIES = ('ordinary', 'staggered', 'charge_only', 'guarded')
 HOMES = cohort()
 
@@ -148,7 +149,7 @@ def deadline_charge_floor(homes, energy, slot):
     return np.clip((required - energy) / (STEP * ETA), 0., default_charge(energy, homes.start, homes))
 
 
-def recovery_anchor(homes, energy, enabled, shift, start, end, rate_limited):
+def recovery_anchor(homes, energy, enabled, shift, start, end, rate_limited, *, match_timer=False):
     """Use the tuned timer as a starting point and explicitly lock urgent charge."""
     plan = np.zeros((SLOTS, len(energy)))
     locked = np.zeros_like(plan)
@@ -161,7 +162,11 @@ def recovery_anchor(homes, energy, enabled, shift, start, end, rate_limited):
         timer = stagger_plan(homes, state, enabled, shift, slot, slot + 1)[slot]
         urgent = deadline_charge_floor(homes, state, slot)
         locked[slot] = np.where(enabled, np.where(rate_limited, automatic, urgent), automatic)
-        plan[slot] = np.maximum(timer, locked[slot])
+        if match_timer:
+            plan[slot] = timer
+            locked[slot] = np.minimum(timer, locked[slot])
+        else:
+            plan[slot] = np.maximum(timer, locked[slot])
         state += plan[slot] * STEP * ETA
     return plan, locked
 
@@ -279,11 +284,13 @@ def reshape_recharge(homes, energy, plan, managed, forecast, price, start, end, 
     return plan, moved
 
 
-def run_window(homes, window, policy, shift, dispatch_counts):
+def run_window(homes, window, policy, shift, dispatch_counts, *, initial_energy=None,
+               refine=None, capture_state=False, protect_duration=False):
     managed = homes.compatible & ~homes.opted_out & ~homes.critical
-    energy, unserved1 = backup(homes, homes.start, window.outage_hours)
-    natural_draw = float((homes.start - energy).sum())
-    envelope = window.forecast + 1.8
+    starting_energy = homes.start if initial_energy is None else initial_energy
+    energy, unserved1 = backup(homes, starting_energy, window.outage_hours)
+    natural_draw = float((starting_energy - energy).sum())
+    envelope = window.forecast + FORECAST_MARGIN_KW
     offered = np.zeros(len(energy))
     reason = 'Restore backup only, initial shortage left to the utility'
     if policy == 'guarded':
@@ -309,6 +316,7 @@ def run_window(homes, window, policy, shift, dispatch_counts):
     locked = np.zeros_like(plan)
     fixed_fallback = background_fallback = 0.
     activated = policy in ('charge_only', 'guarded')
+    states = []
     for slot in range(SLOTS):
         automatic = default_charge(energy, homes.start, homes)
         active = managed & ~window.offline
@@ -328,15 +336,23 @@ def run_window(homes, window, policy, shift, dispatch_counts):
             forecast = envelope.copy()
             forecast[slot] = window.load[slot]
             if slot == 0:
-                plan, locked = recovery_anchor(homes, energy, active, shift, slot, SLOTS, rate_limited)
+                plan, locked = recovery_anchor(homes, energy, active, shift, slot, SLOTS, rate_limited,
+                                               match_timer=protect_duration)
             if slot < homes.deadline.max():
-                plan, applied = reshape_recharge(homes, energy, plan, active, forecast,
-                                                 window.price, slot, SLOTS, moves, locked)
-                moved += applied
+                if not protect_duration:
+                    plan, applied = reshape_recharge(homes, energy, plan, active, forecast,
+                                                     window.price, slot, SLOTS, moves, locked)
+                    moved += applied
+                if refine is not None:
+                    plan, applied = refine(homes, energy, plan, active, forecast,
+                                           slot, moves, locked)
+                    moved += applied
             charge[active] = np.minimum(plan[slot, active], automatic[active])
             shifted |= active & (moves > EPS)
         recover[slot] = charge
         energy += charge * STEP * ETA
+        if capture_state:
+            states.append(energy.copy())
         due = homes.deadline == slot + 1
         deadline_debt[due] = np.maximum(0., homes.start[due] - energy[due])
         missed |= due & (energy < homes.start - EPS)
@@ -386,6 +402,9 @@ def run_window(homes, window, policy, shift, dispatch_counts):
         shifted_homes=int(shifted.sum()),
         intervals=trajectories,
         grid_imports=imports, bill_base=bill_base, discharge=offered, charging=recover * STEP,
+        **({'battery_states': np.asarray(states), 'ending_energy': energy,
+            'initial_energy': starting_energy.copy(), 'initial_outage_unserved_kwh': unserved1,
+            'after_initial_outage_energy': start_after_dispatch} if capture_state else {}),
     )
 
 

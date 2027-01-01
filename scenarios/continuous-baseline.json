@@ -1,0 +1,122 @@
+{
+  "version": "continuous-reliability-baseline-v1",
+  "release_commit": "3652ab83c436d6978fab1c102397b785b940bcaa",
+  "release_source_fingerprint": "c88064c5feab3dcdc5bd597f9ea5e8433c4ce42b764fb564ce088ae377aa9715",
+  "release_evidence_sha256": "a88b2d8aba39cbf2a7fdcafa29e0b644847e6f30193740bdf7df3cfc70511b25",
+  "reference_windows": {
+    "count": 24,
+    "seed_start": 32000
+  },
+  "reference_metrics": {
+    "ordinary": {
+      "matched_fallback_kwh": 880.853650751878,
+      "total_missed_deadlines": 112,
+      "peak_kw": 104.85707038030371,
+      "reserve_breaches": 0,
+      "mean_household_unserved_kwh": 2.0354088784794536e-16
+    },
+    "staggered": {
+      "matched_fallback_kwh": 858.9491277670342,
+      "total_missed_deadlines": 112,
+      "peak_kw": 100.47214848006793,
+      "reserve_breaches": 0,
+      "mean_household_unserved_kwh": 2.0354088784794536e-16
+    },
+    "charge_only": {
+      "matched_fallback_kwh": 828.6983988497719,
+      "total_missed_deadlines": 112,
+      "peak_kw": 100.47214848006793,
+      "reserve_breaches": 0,
+      "mean_household_unserved_kwh": 2.0354088784794536e-16
+    },
+    "guarded": {
+      "matched_fallback_kwh": 828.6983988497719,
+      "total_missed_deadlines": 112,
+      "peak_kw": 100.47214848006793,
+      "reserve_breaches": 0,
+      "mean_household_unserved_kwh": 2.0354088784794536e-16
+    }
+  },
+  "upgrade_metrics": {
+    "staggered": {
+      "matched_fallback_kwh": 863.1205853331548,
+      "total_missed_deadlines": 0,
+      "peak_kw": 100.58242669039385,
+      "reserve_breaches": 0,
+      "mean_household_unserved_kwh": 2.0354088784794536e-16
+    },
+    "charge_only": {
+      "matched_fallback_kwh": 831.6131178590538,
+      "total_missed_deadlines": 0,
+      "peak_kw": 100.58242669039385,
+      "reserve_breaches": 0,
+      "mean_household_unserved_kwh": 2.0354088784794536e-16
+    }
+  },
+  "upgrades": [
+    {
+      "home": 23,
+      "existing_kw": 0.4050626090852737,
+      "modeled_minimum_kw": 0.469
+    },
+    {
+      "home": 27,
+      "existing_kw": 0.32450417270364806,
+      "modeled_minimum_kw": 0.464
+    },
+    {
+      "home": 58,
+      "existing_kw": 0.30256754572884065,
+      "modeled_minimum_kw": 0.418
+    },
+    {
+      "home": 73,
+      "existing_kw": 0.412697461843389,
+      "modeled_minimum_kw": 0.449
+    },
+    {
+      "home": 78,
+      "existing_kw": 0.37226765186249444,
+      "modeled_minimum_kw": 0.436
+    },
+    {
+      "home": 83,
+      "existing_kw": 0.33474349584433777,
+      "modeled_minimum_kw": 0.46
+    },
+    {
+      "home": 86,
+      "existing_kw": 0.4421283651204717,
+      "modeled_minimum_kw": 0.446
+    },
+    {
+      "home": 89,
+      "existing_kw": 0.3927947490205613,
+      "modeled_minimum_kw": 0.459
+    }
+  ],
+  "tuned_stagger_offset": 2,
+  "continuous": {
+    "episodes_per_chain": 3,
+    "train_chains": 12,
+    "train_seed_start": 71200,
+    "held_out_chains": 24,
+    "held_out_seed_start": 74300,
+    "cohort_seed": 53115,
+    "slots_per_episode": 12,
+    "slot_minutes": 15,
+    "second_outage_slot_zero_based": 3,
+    "forecast_error_bound_kw_per_phase": 1.8,
+    "modes": [
+      "reference",
+      "low-control",
+      "forecast-stress",
+      "short-surge",
+      "sustained",
+      "back-to-back"
+    ],
+    "scope": "Episodes are consecutive. A fresh policy begins each chain at the same battery state. Charge is carried into both interruptions and the next episode, with no unmodeled recharge. Independent relief is a required service, not contracted supply."
+  },
+  "cohort_and_windows_sha256": "dde8aa726a811a9aacfbb069551c74bf49809248ba228084a84bd6cd5a99d87f",
+  "portfolio_source_sha256": "ff181a1f5191fd498a25fd9fb27e1cf5c8c335722ad891b78316d2939409eecc"
+}
