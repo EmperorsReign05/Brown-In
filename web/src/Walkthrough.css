@@ -1,12 +1,31 @@
-.tour-target { outline: 4px solid #198361 !important; outline-offset: 3px; }
-.tour-card { position: fixed; z-index: 50; width: min(308px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; background: #103e33; color: white; padding: 18px; border-radius: 14px; box-shadow: 0 8px 32px #123b3540; }
-.tour-card h2 { margin: 10px 0 6px; color: white; font-size: 20px; }
+.tour-target { outline: 3px solid #198361 !important; outline-offset: 3px; }
+.tour-inline-host { min-width: 0; margin: 12px 0; }
+.tour-card {
+  position: relative;
+  max-width: 680px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: #103e33;
+  color: white;
+  scroll-margin-top: 18px;
+}
+.tour-card h2 { margin: 6px 0; color: white; font-size: 19px; }
 .tour-card p, .tour-card small { color: #e4f4ec; }
-.tour-card div { display: flex; justify-content: space-between; }
-.tour-card button { padding: 5px 12px; }
-.tour-card .tour-exit { position: absolute; right: 8px; top: 6px; background: transparent; border: 0; color: white; font-size: 21px; }
-.tour-inline-host { margin-bottom: 20px; }
-.tour-card.tour-card-inline { position: relative; width: min(100%, 560px); max-height: none; scroll-margin-top: 20px; }
+.tour-card p { font-size: 14px; line-height: 1.5; margin: 6px 0 12px; }
+.tour-card small { display: block; padding-right: 30px; }
+.tour-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tour-actions span { color: #c7e4d7; font-size: 12px; text-align: center; }
+.tour-card button { min-height: 36px; padding: 5px 12px; }
+.tour-card .tour-exit {
+  position: absolute; right: 8px; top: 6px;
+  background: transparent; border: 0; color: white;
+}
+.household-layout:has(.tour-phone-host) .phone { position: static; }
+@media (min-width: 851px) {
+  .tour-phone-host { grid-column: 2; margin: 0; }
+  .household-layout:has(.tour-phone-host) .home-list { grid-row: 1 / span 2; }
+  .household-layout:has(.tour-phone-host) .phone { grid-column: 2; }
+}
 .sidebar-walkthrough { margin-top: 22px; background: transparent; color: #e4f4ec; border: 1px solid #668d7c; text-align: left; }
 .sidebar-walkthrough:hover:not(:disabled) { background: #15513e; }
 .welcome-dialog { width: min(490px, calc(100vw - 32px)); padding: 30px; border: 1px solid #d3e1d9; border-radius: 16px; color: #123e35; box-shadow: 0 16px 60px #052f2a40; }
@@ -14,13 +33,3 @@
 .welcome-dialog h2 { font-size: 25px; }
 .welcome-label { font-size: 11px; font-weight: 700; letter-spacing: .1em; }
 .welcome-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
-
-.tour-inline-host {
-  grid-column: 1 / -1;
-  margin-bottom: 12px;
-}
-.tour-card { padding: 14px 18px; }
-.tour-card p { font-size: 14px; line-height: 1.5; margin: 6px 0 12px; }
-.tour-card h2 { font-size: 19px; margin: 6px 0; }
-.tour-card.tour-card-inline { width: min(100%, 680px); }
-.tour-card button { min-height: 34px; }

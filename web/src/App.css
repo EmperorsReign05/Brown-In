@@ -17,7 +17,6 @@
 .outage-panel>label{max-width:380px;margin:12px 0}
 .outage-panel [data-tour="outage-result"]{max-width:85ch;margin-top:18px}
 [data-tour="alternatives"]>label{max-width:320px;margin-bottom:18px}
-.tour-card{max-height:calc(100dvh - 24px);overflow:auto}
 @media(max-width:850px){.ops-grid{grid-template-columns:1fr}.event-controls{grid-column:auto}}
 @media(max-width:540px){.ops-grid{display:grid}.ops-grid>.panel{margin-bottom:0}.actions{grid-template-columns:1fr 1fr}.forecast-panel,.recovery-panel{padding:20px 16px}}
 

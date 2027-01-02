@@ -12,6 +12,7 @@ import { Concepts } from './Concepts';
 import { BrownInBrand } from './ProductHeader';
 import './Product.css';
 import { EventHistory, OperationsChart, requestWindow, type HistoryEvent } from './OperationsOverview';
+import { HouseholdEvent, type Participation } from './HouseholdEvent';
 import { stops, tourActions, Walkthrough } from './Walkthrough';
 
 const API = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000';
@@ -257,9 +258,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
   function go(next: number) {
     if (!stops[next]) { setTour(null); return; }
     if (stops[next][1] === '[data-tour="rotating-dispatch"]') setRotationRun(run => run + 1);
-    if (stops[next][1].startsWith('[data-view=')) {
-      setMenuOpen(true);
-    }
+    setMenuOpen(false);
     setSectionsOpen(true);
     setActiveSection(null);
     setAuditEvent(null);
@@ -267,7 +266,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
     setTour(next);
   }
   function advance(selector: string) {
-    setTour(i => i !== null && stops[i][1] === selector ? i + 1 : i);
+    if (currentTour.current !== null && stops[currentTour.current][1] === selector) go(currentTour.current + 1);
   }
   const [selected, setSelected] = useState('F-12');
   const [transformers, setTransformers] = useState<Data[]>([]);
@@ -297,6 +296,10 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
   const [filter, setFilter] = useState('');
   const [search, setSearch] = useState('');
   const [homeId, setHomeId] = useState('');
+  const [jobId, setJobId] = useState<number | null>(null);
+  const [relayId, setRelayId] = useState('');
+  const [relayError, setRelayError] = useState('');
+  const [participation, setParticipation] = useState<{ homeId: string; eventId?: string; info?: Participation; failed?: boolean }>();
   const [commissionDrafts, setCommissionDrafts] = useState<Record<string, Record<string, boolean>>>({});
   const [hindi, setHindi] = useState(false);
   const [verification, setVerification] = useState<Data | null>(null);
@@ -327,6 +330,8 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
         setVerification(null);
         setAuditEvent(null);
         setHomeId('');
+        setJobId(null);
+        setParticipation(undefined);
         setCommissionDrafts({});
         pendingKeys.current.clear();
         if (currentTour.current !== null) go(0);
@@ -351,7 +356,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
   useEffect(() => {
     const prepared = preparedFeeder.current === selected;
     if (!prepared) preparedFeeder.current = undefined;
-    if (!prepared) { setData(null); setLoading(true); setHomeId(''); setNotice(null); setVerification(null); setAuditEvent(null); }
+    if (!prepared) { setData(null); setLoading(true); setHomeId(''); setJobId(null); setRelayId(''); setRelayError(''); setNotice(null); setVerification(null); setAuditEvent(null); }
     let cancelled = false;
     let timer: number;
     async function refresh() {
@@ -405,15 +410,25 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
   const state = data?.state;
   const proposal = data?.proposal;
   const eventId = data?.eventId;
+  useEffect(() => {
+    if (view !== 'Households' || !homeId || !data || !connected) return;
+    let current = true;
+    api(`/homes/${homeId}/participation`).then(info => {
+      if (current && info.event_id === (eventId ?? null)) setParticipation({ homeId, eventId, info });
+    }).catch(() => { if (current) setParticipation({ homeId, eventId, failed: true }); });
+    return () => { current = false; };
+  }, [view, homeId, data, connected, eventId]);
   const auditId = auditEvent?.event.event_id ?? eventId;
   const auditSafety = auditEvent ? auditEvent.safety : data?.safety;
   const auditReplay = auditEvent ? auditEvent.event.replay_available : ['closed', 'aborted'].includes(state?.status);
-  async function openEventAudit(event: HistoryEvent, destination: 'proof' | 'safety-case') {
+  const [auditFromJob, setAuditFromJob] = useState(false);
+  async function openEventAudit(event: HistoryEvent, destination: 'proof' | 'safety-case', fromJob = false) {
+    setAuditFromJob(fromJob);
     setAuditEvent({ event });
     setTour(null);
     setView('Audit & Limits');
     setActiveSection(destination);
-    setSectionJump(destination);
+    setSectionJump(fromJob ? 'repair-audit' : destination);
     try {
       const safety = await api(`/events/${event.event_id}/safety-case`);
       setAuditEvent(current => current?.event === event ? { event, safety } : current);
@@ -517,7 +532,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
       ['household-list', 'Household list', true], ['household-preview', 'Household preview', true],
       ['equipment-scenario', 'Equipment and reserve', true], ['battery-lab', 'Battery profiles', true],
     ],
-    'Field Work': [['commission', 'Commissioning', true], ['faults', 'Fault queue', true]],
+    'Field Work': [['faults', 'Job queue', true], ['commission', 'Commissioning', true]],
     'Audit & Limits': [
       ['proof', 'Event replay', true], ['safety-case', 'Safety case', true], ['business-case', 'Legacy dispatch economics', finished],
       ['service-evidence', 'Recovery and service limits', true],
@@ -528,7 +543,25 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
     ],
   };
   const draftChecks = commissionDrafts[homeId] ?? {};
-  const changedChecks = Object.fromEntries(Object.entries(draftChecks).filter(([item, checked]) => checked !== !!home?.commissioning[item]));
+  const changedChecks = Object.fromEntries(Object.entries(draftChecks).filter(([item, checked]) => checked !== !!home?.commissioning?.[item]));
+  const jobs: Data[] = data?.faults.filter((ticket: Data) => ticket.feeder_id === selected) ?? [];
+  const job = jobs.find(ticket => ticket.id === jobId && ticket.home_id === homeId);
+  function openJob(ticket: Data) {
+    setHomeId(ticket.home_id);
+    setJobId(ticket.id);
+    setActiveSection('commission');
+    setSectionJump('commission');
+  }
+  function inspectJobAudit(ticket: Data) {
+    const id = `E-${String(ticket.event_id).padStart(3, '0')}`;
+    const event = data?.history?.events.find((row: HistoryEvent) => row.event_id === id);
+    void openEventAudit(event ?? {
+      event_id: id, feeder_id: selected, start: ticket.start, request_end: null,
+      target_phase: null, transformer_id: null, requested_kw: 0, delivered_kwh: null,
+      participating_homes: 0, outcome: 'Gateway fault', replay_available: false,
+    }, 'safety-case', true);
+  }
+  const homeStatus = participation && participation.homeId === homeId && participation.eventId === eventId ? participation : undefined;
   const transformerPicker = <label>Transformer for phase scenario<select value={transformer} disabled={busy || active || !transformers.length} onChange={e => setTransformer(e.target.value)}>{transformers.length ? transformers.map(item => <option key={item.id} value={item.id}>{item.label} · {item.id}</option>) : <option value="">Network unavailable</option>}</select></label>;
   return <div className="app-shell">
     <a className="skip-link" href="#main">Skip to content</a>
@@ -722,23 +755,52 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
           {proposal && <section id="envelope-exclusions" tabIndex={-1} className="panel block"><h2>Envelope exclusions</h2><dl className="exclusions">{Object.entries(proposal.exclusions).map(([code, count]) => <div key={code}><dt>{code.replaceAll('_', ' ')}</dt><dd>{number(count as number, 0)}</dd></div>)}</dl></section>}
         </>}
         {view === 'Households' && <><div className="toolbar"><label>Find household<input value={search} placeholder="Pseudonymous home ID" onChange={e => setSearch(e.target.value)} /></label><label>Filter<select value={filter} onChange={e => setFilter(e.target.value)}>{filters.map(([name, value]) => <option value={value} key={name}>{name}</option>)}</select></label><span>{number(visibleHomes.length, 0)} homes</span></div><div id="household-list" tabIndex={-1} className="household-layout"><section className="panel home-list"><table><thead><tr><th>Home</th><th>Battery</th><th>Turns</th><th>Envelope reason</th></tr></thead><tbody>{visibleHomes.map((h: Data) => <tr key={h.id} className={h.id === homeId ? 'chosen' : ''}><td><button aria-pressed={h.id === homeId} onClick={() => { setHomeId(h.id); advance('.home-list tbody button'); }}>{h.id}</button></td><td>{chargeLabel(h.soc_est)}</td><td>{h.turns}</td><td>{h.exclusion_reason.replaceAll('_', ' ')}</td></tr>)}</tbody></table>{!visibleHomes.length && <p className="empty">No homes match these filters.</p>}</section>
-          <aside id="household-preview" tabIndex={-1} className="phone" aria-label="Household mobile preview" lang={hindi ? 'hi' : 'en'}><div className="phone-screen">{home ? <><div className="phone-top"><b>BrownIn · {home.id}</b><button aria-pressed={hindi} onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिन्दी'}</button></div><div className="phone-charge"><span>[SIM] {hindi ? 'आपकी बैटरी' : 'Your battery'}</span><h2>{chargeLabel(home.soc_est, hindi)}</h2></div>{validCharge(home.soc_est) && <progress max={1} value={home.soc_est} aria-label={hindi ? 'बैटरी चार्ज' : 'Battery state of charge'} />}<dl><div><dt>{hindi ? 'इस महीने की बारी' : 'Turns this month'}</dt><dd>{home.turns}</dd></div><div><dt>{hindi ? 'अर्जित क्रेडिट' : 'Earned credit'}</dt><dd>₹{number(home.credit, 2)}</dd></div></dl><section className="explanation"><h3>{hindi ? 'मुझे क्यों चुना या बाहर रखा गया?' : 'Participation status'}</h3><p>{(reasons[home.exclusion_reason] || reasons.ELIGIBLE)[hindi ? 1 : 0]}</p><code>{home.exclusion_reason}</code></section><HouseholdPreferences key={home.id} home={home} disabled={busy || data.publicReadOnly} hindi={hindi}
-            save={preferences => act(() => api(`/homes/${home.id}/preferences`, preferences), 'Household preferences saved. [SIM]')} />
-            <section className="sms"><h3>SMS / WhatsApp {hindi ? 'पूर्वावलोकन' : 'preview'}</h3><p>{hindi ? `${home.id}: बैटरी ${chargeLabel(home.soc_est, hindi)}। ${home.dispatched ? 'आपकी भागीदारी सक्रिय है। आप अभी छोड़ सकते हैं।' : 'आपकी ग्रिड आपूर्ति जुड़ी है।'}` : `${home.id}: Battery ${chargeLabel(home.soc_est, hindi)}. ${home.dispatched ? 'Your participation is active. You can skip now.' : 'Your grid supply is connected.'}`}</p><small>{hindi ? 'केवल पूर्वावलोकन; संदेश नहीं भेजा गया।' : 'Preview only; no message sent.'}</small></section><button className="primary" disabled={busy || data.publicReadOnly || !!home.skipped} onClick={() => act(() => command(`/homes/${home.id}/skip`), 'Household skip recorded; any active relay released immediately. [SIM]')}>{home.skipped ? (hindi ? 'आज छोड़ दिया' : 'Skipped tonight') : (hindi ? 'आज भाग नहीं लेना' : 'Skip Tonight')}</button></> : <div className="empty"><h2>Household preview</h2><p>Select a home to inspect its live reserve, credit and participation choice.</p></div>}</div></aside></div><EquipmentScenario home={home} readOnly={!!data.publicReadOnly} /><BatteryProfileLab home={home} /></>}
-        {view === 'Field Work' && <><section id="commission" tabIndex={-1} data-tour="commission" className="panel block">
+          <aside id="household-preview" tabIndex={-1} className="phone" aria-label="Household mobile preview" lang={hindi ? 'hi' : 'en'}><div className="phone-screen">{home ? <><div className="phone-top"><b>BrownIn · {home.id}</b><button aria-pressed={hindi} onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिन्दी'}</button></div><HouseholdEvent participation={homeStatus?.info} unavailable={!!homeStatus?.failed || connected === false}
+              hindi={hindi} protectedHome={!!(home.medical || home.critical_backup || !home.enrolled)} skipped={!!home.skipped}
+              backedKw={home.backed_kw} disabled={busy || data.publicReadOnly || connected !== true}
+              skip={() => { void act(() => command(`/homes/${home.id}/skip`), 'Household skip recorded. Any active relay has been released. [SIM]'); }} /><div className="phone-charge"><span>[SIM] {hindi ? 'आपकी बैटरी' : 'Your battery'}</span><h2>{chargeLabel(home.soc_est, hindi)}</h2></div>{validCharge(home.soc_est) && <progress max={1} value={home.soc_est} aria-label={hindi ? 'बैटरी चार्ज' : 'Battery state of charge'} />}<dl><div><dt>{hindi ? 'इस महीने की बारी' : 'Turns this month'}</dt><dd>{home.turns}</dd></div><div><dt>{hindi ? 'अर्जित क्रेडिट' : 'Earned credit'}</dt><dd>₹{number(home.credit, 2)}</dd></div></dl><section className="explanation"><h3>{hindi ? 'मुझे क्यों चुना या बाहर रखा गया?' : 'Participation status'}</h3><p>{(reasons[home.exclusion_reason] || reasons.ELIGIBLE)[hindi ? 1 : 0]}</p><code>{home.exclusion_reason}</code></section><details className="household-detail"><summary>{hindi ? "बैटरी की सेटिंग" : "Battery settings"}</summary><HouseholdPreferences key={home.id} home={home} disabled={busy || data.publicReadOnly} hindi={hindi}
+            save={preferences => act(() => api(`/homes/${home.id}/preferences`, preferences), 'Household preferences saved. [SIM]')} /></details>
+            </> : <div className="empty"><h2>Household preview</h2><p>Select a home to inspect its live reserve, credit and participation choice.</p></div>}</div></aside></div><EquipmentScenario home={home} readOnly={!!data.publicReadOnly} /><BatteryProfileLab home={home} /></>}
+        {view === 'Field Work' && <>
+          <section id="faults" tabIndex={-1} data-tour="faults" className="panel block">
+            <h2>Job queue</h2>
+            <p>{selected} · Simulated gateway faults</p>
+            {!jobs.length ? <p>No repair jobs on this feeder. Run the gateway test in Operations to generate one.</p> :
+              <ul className="field-jobs">{jobs.map(ticket => <li key={ticket.id}>
+                <div><strong>{ticket.home_id} · Gateway lost</strong>
+                  <small>{ticket.status} · relay {ticket.relay_state} (fail-safe)</small>
+                  <small>Due {formatIST(ticket.due_ts * 1000)}</small></div>
+                <button onClick={() => openJob(ticket)} aria-label={`Open job for ${ticket.home_id}`}>Open job</button>
+              </li>)}</ul>}
+          </section>
+          <section id="commission" tabIndex={-1} data-tour="commission" className="panel block field-checks">
           <h2>Commissioning checklist</h2>
           <p>Select a household, mark the checks, then save them together. This is a simulated record.</p>
-          <label>Household<select value={homeId} disabled={busy} onChange={e => setHomeId(e.target.value)}>
-            <option value="">Select a household</option>{data.homes.filter((h: Data) => h.enrolled).map((h: Data) => <option key={h.id}>{h.id}</option>)}
+          {job && <p><strong>Repair job {job.id}</strong> · {job.home_id} <button className="product-link" onClick={() => inspectJobAudit(job)}>Open event audit</button></p>}
+          <details className="relay-tools"><summary>Look up a demo relay</summary><p>Enter the identifier shown on the demo relay record. Lookup opens the household’s checklist.</p>
+          <form className="relay-lookup" onSubmit={event => {
+            event.preventDefault();
+            const id = relayId.trim().toUpperCase().match(/^SIM-RELAY-(\d{4})$/)?.[1];
+            const match = id && data.homes.find((row: Data) => row.id === `H-${id}`);
+            if (!match) { setRelayError('Unknown demo relay on this feeder.'); return; }
+            setHomeId(match.id); setJobId(null); setRelayError('');
+          }}>
+            <label>Demo relay identifier<input value={relayId} onChange={e => { setRelayId(e.target.value); setRelayError(''); }} placeholder="SIM-RELAY-0001" /></label>
+            <button disabled={busy || !relayId.trim()}>Find relay</button>
+          </form>
+          {relayError && <p role="alert">{relayError}</p>}</details>
+          <label>Household<select value={homeId} disabled={busy} onChange={e => { setHomeId(e.target.value); setJobId(null); }} >
+            <option value="">Select a household</option>{data.homes.filter((h: Data) => h.enrolled || h.id === homeId).map((h: Data) => <option key={h.id}>{h.id}</option>)}
           </select></label>
           {home && <>
+            <p className="field-relay-id">Demo relay <code>SIM-RELAY-{home.id.slice(2)}</code></p>
             <div className="checklist">{commissioning.map(([item, text]) => <label key={item}><input type="checkbox" disabled={busy || data.publicReadOnly} checked={draftChecks[item] ?? !!home.commissioning[item]} onChange={e => {
               const checked = e.target.checked;
               setCommissionDrafts(drafts => ({...drafts, [homeId]: {...drafts[homeId], [item]: checked}}));
             }} />{text}</label>)}</div>
             <div className="commission-actions">
               <button className="primary" disabled={busy || data.publicReadOnly || !Object.keys(changedChecks).length} onClick={() => {
-                void act(() => api(`/homes/${homeId}/commissioning`, {checks: changedChecks}), 'Commissioning checklist saved. [SIM]').then(ok => {
+                void act(() => api(`/homes/${homeId}/commissioning`, {checks: changedChecks, ...(job ? {ticket_id: job.id} : {})}), 'Commissioning checklist saved. [SIM]').then(ok => {
                   if (ok) setCommissionDrafts(drafts => {
                     const next = {...drafts};
                     delete next[homeId];
@@ -749,13 +811,24 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
               {!!Object.keys(changedChecks).length && <span role="status">Unsaved changes</span>}
             </div>
           </>}
-        </section><section id="faults" tabIndex={-1} data-tour="faults" className="panel block"><h2>Fault Queue</h2><p>Urgent repair tickets · synthetic gateway faults</p>{!data.faults.length ? <p className="empty">No gateway-loss tickets. Inject a fault in Operations to exercise the repair queue.</p> : <div className="table-wrap"><table><thead><tr><th>Home</th><th>Priority</th><th>Relay status</th><th>Repair target</th></tr></thead><tbody>{data.faults.map((t: Data) => <tr key={t.id}><td>{t.home_id}</td><td>{t.status}</td><td>{t.relay_state.toUpperCase()} (Fail-safe)</td><td>{t.repair_within_hours}h · {formatIST(t.due_ts * 1000)}</td></tr>)}</tbody></table></div>}</section></>}
+        </section></>}
         {view === 'Audit & Limits' && <>
           {auditEvent && <section className="session-strip" aria-label="Selected history event">
-            <span><strong>{auditId} · {auditEvent.event.outcome}</strong> · {requestWindow(auditEvent.event.start, auditEvent.event.request_end)}</span>
+            <span><strong>{auditId} · {auditEvent.event.outcome}</strong>{auditEvent.event.request_end && ` · ${requestWindow(auditEvent.event.start, auditEvent.event.request_end)}`}</span>
             <button className="product-link" onClick={() => {
-              setAuditEvent(null); setView('Operations'); setActiveSection('recent-events'); setSectionJump('recent-events');
-            }}>Back to recent events</button>
+              setAuditEvent(null); setView(auditFromJob ? 'Field Work' : 'Operations');
+              setActiveSection(auditFromJob ? 'commission' : 'recent-events'); setSectionJump(auditFromJob ? 'commission' : 'recent-events');
+            }}>{auditFromJob ? "Back to repair job" : "Back to recent events"}</button>
+          </section>}
+          {auditFromJob && auditEvent && <section id="repair-audit" tabIndex={-1} className="panel block" aria-label="Repair audit">
+            <h2>Repair audit</h2>
+            {auditSafety ? <ul>{auditSafety.audit.filter((entry: Data) => entry.type === 'commissioning_checklist' ||
+              (entry.type === 'release' && JSON.parse(entry.payload).reason === 'GATEWAY_LOSS')).filter((entry: Data) =>
+                JSON.parse(entry.payload).home_id === homeId).map((entry: Data, index: number) => {
+                  const record = JSON.parse(entry.payload);
+                  return <li key={index}>{formatIST(entry.ts * 1000)} · {record.home_id} · {entry.type === 'release'
+                    ? 'Gateway lost; relay returned to grid' : `Job ${record.ticket_id} checklist saved`}</li>;
+                })}</ul> : <p role="status">{auditEvent.error ? 'Could not load the repair audit. Reopen it from the job.' : 'Loading the repair audit…'}</p>}
           </section>}
           <section className="panel block"><div className="section-title"><h2>Division software business case</h2>
             <button onClick={onDivision}>Open division business case <Icon name="right" /></button></div>
@@ -789,7 +862,16 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
           <section id="fairness" tabIndex={-1} className="panel block"><details><summary>Fixed-seed fairness counterfactual [SIM]</summary><p>A separate fixed experiment. These results do not change with the monthly scenario selector. Turn Gini and blackout counts use separate axes.</p><div className="chart"><ResponsiveContainer width="100%" height={280}><BarChart data={data.evidence.counterfactual}><CartesianGrid vertical={false} /><XAxis dataKey="policy" /><YAxis yAxisId="gini" domain={[0, 1]} /><YAxis yAxisId="blackouts" orientation="right" /><Tooltip /><Legend /><Bar yAxisId="gini" dataKey="turn_gini" name="Turn Gini" fill="#216d60" /><Bar yAxisId="blackouts" dataKey="household_blackouts" name="Household Blackouts [SIM]" fill="#b84936" /></BarChart></ResponsiveContainer></div></details></section>
           <section id="receipts" tabIndex={-1} data-tour="receipts" className="panel block"><div className="section-title"><h2>Receipts & Verification</h2><button data-tour="verify" disabled={busy} onClick={() => act(async () => { setVerification(await api('/receipts/verify')); }, 'Hash chain verification completed.').then(ok => { if (ok) advance('[data-tour="verify"]'); })}>Verify Hash Chain</button></div>{verification && <p role="status" className={verification.valid ? '' : 'unsafe'}>{verification.valid ? 'VALID' : 'TAMPERING DETECTED'} · {number(verification.checked, 0)} receipts checked</p>}<p>[SIM] ₹{number(data.credits.total_credit, 2)} earned · {number(data.credits.total_kwh, 3)} kWh across all credited intervals, including staged reconnection, at the demo rate of ₹8/kWh.</p>{data.receipts.length ? <div className="table-wrap"><table><thead><tr><th>Home</th><th>kWh</th><th>Minutes</th><th>Credit</th><th>Receipt hash</th></tr></thead><tbody>{data.receipts.map((r: Data) => <tr key={r.id}><td>{r.home_id}</td><td>{number(r.kwh_shifted, 3)}</td><td>{r.minutes}</td><td>₹{number(r.credit, 2)}</td><td><code title={r.receipt_hash}>{r.receipt_hash.slice(0, 16)}…</code></td></tr>)}</tbody></table></div> : <p className="empty">No delivery receipts yet. Step an approved event, then close it to settle confirmed energy.</p>}</section>
           <section id="scorecard" tabIndex={-1} className="panel block"><h2>Pilot-Readiness Scorecard</h2><dl className="scorecard"><div><dt>Controller & Simulation Evidence</dt><dd>{data.evidence.scorecard.controller} · <a href={`${API}/evidence`} target="_blank" rel="noreferrer">Invariant / API check evidence</a></dd></div><div><dt>Physical Inverter / Lab Evidence</dt><dd>{data.evidence.scorecard.physical_inverter}</dd></div><div><dt>Shadow-Mode Feeder / Field Evidence</dt><dd>{data.evidence.scorecard.shadow_mode}</dd></div></dl><p>Recorded verification: {data.evidence.verification.timestamp ? formatIST(data.evidence.verification.timestamp) : 'Unavailable'} · {data.evidence.verification.pytest_passed_count == null ? 'Test count unavailable' : `${data.evidence.verification.pytest_passed_count} Python tests passed`} · source {data.evidence.verification.source_matches ? 'matches' : 'does not match or is unavailable'}.</p><p>Deployed commit: {data.evidence.verification.deployment_commit || 'Not supplied by host'} · Tested source fingerprint: <code>{data.evidence.verification.source_fingerprint || 'Unavailable'}</code></p><p>Test results describe the saved verification run. A matching fingerprint links its source to this API; physical and field tests remain unverified.</p></section>
-          <section className="panel block" id="pilot-path" tabIndex={-1} data-tour="pilot-path"><h2>What would it take to test this for real?</h2><p>These are proposed gates for discussion, not approvals or evidence that a pilot has happened. The DISCOM must retain independent operational control and decide whether the next stage is justified.</p><div className="table-wrap"><table><thead><tr><th>Stage &amp; responsible parties</th><th>Evidence needed before advancing</th><th>Stop or do not advance if</th></tr></thead><tbody><tr><th>1. Read-only study<br/><small>DISCOM and study team</small></th><td data-label="Evidence needed">Check feeder need and alternatives using authorized data; assess household consent, compatible equipment, costs and a utility-defined baseline. Agree measurable success and affordability targets before testing; do not assume nonparticipants pay.</td><td data-label="Stop or do not advance">Data, approvals, household safeguards or a credible use case are missing; expected value does not justify the cost.</td></tr><tr><th>2. Qualified lab<br/><small>Independent lab, OEM and utility</small></th><td data-label="Evidence needed">Test a specific approved inverter and isolation interface. Independently verify reserve, switching, communications loss, stop commands, reconnection and metering against agreed limits.</td><td data-label="Stop or do not advance">Any unsafe state, failed isolation or stop behaviour, unexplained measurement difference, or missing independent sign-off.</td></tr><tr><th>3. Utility-approved pilot<br/><small>DISCOM, approved operator, OEM and consenting homes</small></th><td data-label="Evidence needed">Only after lab approval: define scope, consent and opt-out, independent monitoring, fallback, compensation, target thresholds and who can stop the trial. Compare measured outcomes with the agreed baseline.</td><td data-label="Stop or do not advance">Consent is withdrawn, a safety or reserve limit is breached, the fallback fails, or agreed measurement, household experience or affordability targets are missed.</td></tr></tbody></table></div><p>Neither lab nor field validation is established. Proposed metrics and thresholds require the responsible utility, independent testers and participating households to agree them in advance.</p></section>
+          <section className="panel block" id="pilot-path" tabIndex={-1} data-tour="pilot-path">
+            <h2>From study to utility pilot</h2>
+            <p>Indicative timing after access and approval. The DISCOM retains operational control.</p>
+            <ol className="pilot-gates">
+              <li><h3>1. Establish the baseline</h3><p><strong>Weeks 1–4 · DISCOM and study team</strong><br/>Obtain feeder data and equipment quotes. Agree a matched timer baseline, fallback plan and cost threshold.</p></li>
+              <li><h3>2. Qualify equipment</h3><p><strong>Weeks 5–10 · OEM and independent lab</strong><br/>Check switching, reserve, loss of communications and metering. Run shadow mode and compare with the agreed baseline before any live control.</p></li>
+              <li><h3>3. Run an approved pilot</h3><p><strong>Months 3–6 · DISCOM and consenting households</strong><br/>Measure local relief, recovery and household outcomes. Stop on a reserve, consent, recovery or protection breach.</p></li>
+              <li><h3>4. Decide on renewal</h3><p><strong>After the pilot · DISCOM procurement</strong><br/>Review independent results and full costs. Renew or expand only if the verified benefit clears the agreed hurdle.</p></li>
+            </ol>
+          </section>
           <section id="limits" tabIndex={-1} className="panel block limits"><h2>Honest Limits</h2>
             <p>BrownIn simulates switching and charging. Field measurements, equipment validation and deployment approval are still required.</p>
             <details><summary>Full assumptions and limitations</summary><ul>{data.evidence.limits.split('\n').filter((line: string) => line.startsWith('- ')).map((line: string) => <li key={line}>{line.slice(2)}</li>)}</ul></details></section>

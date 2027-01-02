@@ -1,0 +1,17 @@
+.household-event { background: #edf4ef; border-radius: 9px; padding: 12px; margin: 10px 0; }
+.household-event[data-state="active"], .household-event[data-state="scheduled"] { background: #fff3dc; }
+.household-event p, .household-detail p { font-size: 13px; margin-bottom: 6px; }
+.household-event p:last-child { margin-bottom: 0; }
+.household-settlement { padding-top: 6px; }
+.household-detail { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 6px; font-size: 13px; }
+.household-detail small { display: block; margin-top: 6px; color: var(--muted); }
+.field-jobs { list-style: none; display: grid; gap: 8px; padding: 0; margin: 12px 0 0; }
+.field-jobs li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.field-jobs small { display: block; color: var(--muted); }
+.field-checks select { max-width: 24rem; }
+.relay-tools { margin-bottom: 14px; }
+.relay-lookup { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.field-relay-id { margin: 10px 0 0; }
+.pilot-gates { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr)); gap: 14px; padding: 0; list-style: none; }
+.pilot-gates li { background: #edf4ef; padding: 14px; border-radius: 8px; }
+.pilot-gates li p { margin-bottom: 0; font-size: 14px; }

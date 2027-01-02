@@ -212,6 +212,10 @@ export function DivisionScreen({ apiBase, home, openAudit, openConsole, embedded
         <section id="division-decision" className="panel division-block">
           <h2>Pilot-stage business case</h2>
           <p>Test what a utility could afford to pay for BrownIn after covering implementation, operating costs and household compensation.</p>
+          <details><summary>Who pays and what they receive</summary>
+            <p>The DISCOM or its integration partner pays for setup and software. Forecasting and charger coordination must earn renewal by improving on a tuned timer after allowing for equipment upgrades, metering and the utility’s independent fallback.</p>
+            <p>Household receipts in the console use a separate demo rule of ₹8 per credited kWh. The receipt includes credited intervals during staged reconnection; Audit shows their sum. A real pilot would agree compensation and verify delivery separately.</p>
+          </details>
           <form key={resetVersion} onSubmit={calculate} onChange={event => captureDraft(event.currentTarget)} className="division-form">
             <fieldset disabled={busy}>
             <div className="division-pricing-controls">
