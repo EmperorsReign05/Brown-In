@@ -4,12 +4,16 @@ import { createPortal } from 'react-dom';
 import './Walkthrough.css';
 
 export const stops = [
-  ['Operations', '#event-controls', 'Why use home batteries?', 'When a feeder is short of power, participating homes can run their own backed appliances on battery. That reduces demand on the shared line without exporting electricity. Tonight’s plan shows the request, estimated eligible relief and remaining gap. After approval, the current estimate uses simulated device reports.'],
+  ['Operations', '#feeder-overview', 'Why use home batteries?', 'When a feeder is short of power, participating homes can run their own backed appliances on battery. That reduces demand on the shared line without exporting electricity. The feeder overview separates required reduction, eligible power and confirmed simulated relief. Tonight’s plan contains the event controls.'],
   ['Operations', '#network-details', 'Why does location matter?', 'A feeder serves many homes. A shortage can affect the whole feeder or just one phase of a transformer. Compare mapped upper bounds, eligible power and the trial plan below. Homes on other phases cannot cover this phase’s gap. Keep F-12 selected for this walkthrough.'],
   ['Operations', '[data-tour="create"]', 'Create a plan', 'The default settings use a feeder shortage and sunny recovery. Choose Create / Propose Event. BrownIn checks consent, reserve and recent readings. Battery reserve is charge set aside for the household’s own needs.'],
   ['Operations', '[data-tour="approve"]', 'Review and approve', 'Compare requested power, proposed relief and selected homes before approving. A proposal that falls short can be refused. Approval switches backed appliances in the selected homes to simulated battery power.'],
   ['Operations', '[data-tour="step"]', 'Run one interval', 'Click Step +15 min. That advances the event clock by one interval. kW is power at a given time; kWh is energy over time. For example, 30 kW delivered for 15 minutes shifts 7.5 kWh.'],
   ['Operations', '[data-tour="delivery"]', 'Did the homes cover the gap?', 'Read Fully covered, Energy shifted and Remaining shortfall. The time figure counts only completed intervals that met the whole request. The remaining shortfall refers to the last completed interval, so it can differ from the current estimate after a device drops out.'],
+  ['Operations', '[data-view="Households"]', 'Visit a household during the event', 'The event is still active. Open Households to see what participating homes can do while their backed circuits are on battery.'],
+  ['Households', '#household-toolbar', 'Choose a participating home', 'Set Filter to Currently dispatched and select a household. The preview will show the chosen home, its event window and modeled reserve.'],
+  ['Households', '#household-preview', 'Try the household opt-out', 'Check the home’s backed load and reserve. Choose Leave event or Reply 2 in the expanded message preview. The simulated relay returns to grid supply and the receipt shows any credited energy. Leave other homes participating so the gateway test can run.'],
+  ['Households', '[data-view="Operations"]', 'Return to the active event', 'Open Operations. If you opted a home out, Confirmed now reflects that change. The delivery card still reports completed intervals.'],
   ['Operations', '[data-tour="alternatives"]', 'Why not delay appliances instead?', 'Try 30 kW of flexible appliance load. Compare it with idle backup and BrownIn over the same completed intervals. Appliance delay is an assumed alternative; its later restart is outside this comparison.'],
   ['Operations', '[data-tour="gateway-loss"]', 'What if a device loses contact?', 'Choose Inject Gateway Loss (15 devices) while the event is running. BrownIn releases the affected homes back to grid supply. You’ll inspect the resulting repair tickets later in Field Work.'],
   ['Operations', '[data-tour="utility-response"]', 'What if the utility needs another response?', 'Choose Compare response. To test a wider gap, add 5 kW to the first interval and set Response delay to 0 min. Still uncovered shows the gap after the hypothetical response. This comparison uses recorded intervals; it never dispatches anything.'],
@@ -20,13 +24,10 @@ export const stops = [
   ['Operations', '[data-tour="apply-charge"]', 'Save recharge for the next event', 'Choose a charging method and how much time to advance, then click Apply recharge. This step changes saved battery levels for the next event on this feeder. The comparison tools above just project what would happen.'],
   ['Operations', '[data-tour="outage-result"]', 'What would one home have left?', 'Choose a participating home. Compare its remaining backup minutes with ordinary backup, where the battery waited for an outage. Both estimates use the same appliance load and reserve. They apply to the selected home.'],
   ['Operations', '[data-tour="rotating-dispatch"]', 'Can homes recharge in time?', 'Choose Compare utility support. At 50% enrolment, the groups can cover 8.5 kW when the utility covers the rest. Try 25% enrolment and 30% gateway loss and run it again. Too few homes remain for the second request. Choose Test more utility support to see how much the remaining homes can safely offer.'],
-  ['Operations', '[data-view="Households"]', 'See who can take part', 'Open Households to inspect who could participate and why other homes were excluded.'],
-  ['Households', '.home-list tbody button', 'Choose a household', 'Click a household ID. You can filter by eligibility reason and compare a home that can participate with one that is protected or has too little reserve.'],
-  ['Households', '.phone', 'Why would a household sign up?', 'The preview shows event status, charge and any simulated credit. This event has already closed. During an active event, Leave event and the SMS / WhatsApp demo reply both opt the home out. Medically protected homes stay out of dispatch.'],
-  ['Households', '[data-view="Field Work"]', 'Visit field operations', 'Open Field Work to see what an installer would check and what the operator recorded after the gateway fault.'],
-  ['Field Work', '[data-tour="faults"]', 'Find the ticket from the gateway test', 'Open a job to jump to the affected home’s commissioning checklist. The queue shows the emulated relay’s fail-safe state and the repair target.'],
-  ['Field Work', '[data-tour="commission"]', 'What needs checking before installation?', 'Mark any simulated checks you want to change and click Save checklist once. Open event audit to trace the original fault and the saved check. You can return to the job from there. Real installations need independent checks.'],
-  ['Field Work', '[data-view="Audit & Limits"]', 'Inspect the evidence', 'Open Audit & Limits to see recorded contributions, repeat the event and explore what the service might cost.'],
+  ['Operations', '[data-view="Field Work"]', 'Visit field operations', 'Open Field Work to see what an installer would check and what the operator recorded after the gateway fault.'],
+  ['Field Work', '[data-tour="faults"]', 'Find the ticket from the gateway test', 'Choose Open job on a gateway-loss entry. Check the affected home, the fail-safe relay state and the repair target. The guide moves to that home’s checklist.'],
+  ['Field Work', '[data-tour="commission"]', 'What needs checking before installation?', 'Mark a check and select Save checklist. Then choose Open event audit on the selected job to see the fault and the saved record. These checks are simulated.'],
+  ['Audit & Limits', '#repair-audit', 'Trace the repair record', 'Find the gateway-loss release and the checklist save for the same home. The record confirms what happened in the simulation. Continue to verify the contribution receipts.'],
   ['Audit & Limits', '[data-tour="verify"]', 'Check the contribution records', 'Click Verify Hash Chain to check the consistency of stored contribution receipts.'],
   ['Audit & Limits', '[data-tour="receipts"]', 'Read the receipt result', 'Check whether the chain is valid and how many receipts were examined. The records show credited energy and minutes. They come from the simulation.'],
   ['Audit & Limits', '[data-tour="replay"]', 'Can we reproduce this event?', 'Click Verify replay. BrownIn repeats the saved actions in a separate simulation using the original starting state.'],
@@ -39,16 +40,15 @@ export const stops = [
 
 export const tourActions = new Set<string>([
   '[data-tour="create"]', '[data-tour="approve"]', '[data-tour="step"]', '[data-tour="gateway-loss"]',
-  '[data-tour="close"]', '[data-tour="apply-charge"]', '[data-view="Households"]', '.home-list tbody button',
+  '[data-tour="close"]', '[data-tour="apply-charge"]', '#household-toolbar', '[data-tour="faults"]', '[data-tour="commission"]',
   '[data-view="Field Work"]', '[data-view="Audit & Limits"]', '[data-tour="verify"]', '[data-tour="replay"]',
 ]);
 
 export type TourView = typeof stops[number][0];
 
 const extraDetails: Record<string, string> = {
-  '[data-tour="create"]': '.operations-next',
   '[data-tour="service-evidence"]': '#service-evidence details:nth-of-type(1), #service-evidence details:nth-of-type(3)',
-  '.phone': '.phone .household-detail:first-of-type',
+  '#household-preview': '.phone .household-detail:first-of-type',
   '.limits': '#limits details',
 };
 
@@ -76,13 +76,11 @@ export function Walkthrough({ index, hint, action, busy, move, exit }: Props) {
     const opened = [...reveal].filter(details => !details.open);
     opened.forEach(details => { details.open = true; });
 
-    const anchor = visibleTarget?.closest<HTMLElement>('.actions, #fault-injection, #proof, #receipts, #home-backup, .home-list');
-    const reference = selector === '#event-controls' ? visibleTarget?.closest('.operations-top') :
-      selector === '.phone' ? visibleTarget :
-      anchor?.matches('.home-list') ? anchor.closest('.household-layout') : anchor ?? visibleTarget;
+    const anchor = visibleTarget?.closest<HTMLElement>('#fault-injection, #proof, #receipts, #home-backup');
+    const reference = visibleTarget?.closest('.ops-grid') ?? anchor ?? visibleTarget;
     if (navigation || !reference) workspace?.querySelector('.page-header')?.after(host);
     else reference.before(host);
-    if (selector === '.phone') host.classList.add('tour-phone-host');
+    if (selector === '#household-preview') host.classList.add('tour-phone-host');
 
     visibleTarget?.classList.add('tour-target');
     setPlacement({ host, target: visibleTarget ?? null });
@@ -106,7 +104,6 @@ export function Walkthrough({ index, hint, action, busy, move, exit }: Props) {
     return () => window.removeEventListener('keydown', escape);
   }, [exit]);
 
-  const stage = index < 10 ? 'Plan and run' : index < 16 ? 'Recover' : index < 23 ? 'Households and repairs' : 'Audit and pilot';
   return placement ? createPortal(
     <aside className="tour-card" ref={card} tabIndex={-1} role="region" aria-label="Site walkthrough">
       <small>{view} · {index + 1} of {stops.length}</small>
@@ -116,7 +113,6 @@ export function Walkthrough({ index, hint, action, busy, move, exit }: Props) {
       {hint && <p role="status">{hint}</p>}
       <div className="tour-actions">
         <button disabled={!index || busy} onClick={() => move(-1)}>Back</button>
-        <span>{stage}</span>
         <button disabled={busy} onClick={() => move(1)}>{index === stops.length - 1 ? 'Finish walkthrough' :
           navigation ? `Open ${destination}` : action && !hint ? 'Skip step' : 'Next'}</button>
       </div>

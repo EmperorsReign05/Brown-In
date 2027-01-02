@@ -261,7 +261,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
     setMenuOpen(false);
     setSectionsOpen(true);
     setActiveSection(null);
-    setAuditEvent(null);
+    if (stops[next][0] !== 'Audit & Limits') setAuditEvent(null);
     setView(stops[next][0]);
     setTour(next);
   }
@@ -425,10 +425,14 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
   async function openEventAudit(event: HistoryEvent, destination: 'proof' | 'safety-case', fromJob = false) {
     setAuditFromJob(fromJob);
     setAuditEvent({ event });
-    setTour(null);
+    if (fromJob && currentTour.current !== null && stops[currentTour.current][1] === '[data-tour="commission"]') {
+      setTour(currentTour.current + 1);
+    } else {
+      setTour(null);
+    }
     setView('Audit & Limits');
     setActiveSection(destination);
-    setSectionJump(fromJob ? 'repair-audit' : destination);
+    if (currentTour.current === null || !fromJob) setSectionJump(fromJob ? 'repair-audit' : destination);
     try {
       const safety = await api(`/events/${event.event_id}/safety-case`);
       setAuditEvent(current => current?.event === event ? { event, safety } : current);
@@ -451,16 +455,21 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
   const validCapacityFactors = [ageFactor, temperatureFactor].every(value => value.trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0.01 && Number(value) <= 1);
   const [phaseShortage, setPhaseShortage] = useState('0.5');
   const [eventCap, setEventCap] = useState('');
-  const nextSettings = useRef<HTMLDetailsElement>(null);
   const [waveCap, setWaveCap] = useState('');
   const validWaveCap = waveCap.trim() === '' || (Number.isFinite(Number(waveCap)) && Number(waveCap) > 0 && Number(waveCap) <= 10000);
   const validEventCap = eventCap.trim() === '' || (Number.isFinite(Number(eventCap)) && Number(eventCap) > 0 && Number(eventCap) <= 10000);
-  const create = () => act(async () => { const e = await api('/events', { feeder_id: selected, solar_scenario: scenario || null, target_phase: targetPhase || null, equipment_guard: equipmentGuard, profile_model: profileModel, ...(eventCap.trim() ? {max_active_kw:Number(eventCap)} : {}), ...(waveCap.trim() ? {max_wave_kw:Number(waveCap)} : {}), ...(profileModel ? {age_capacity_factor: Number(ageFactor), temperature_capacity_factor: Number(temperatureFactor)} : {}), ...(targetPhase ? {forecast_deficit_kw: Number(phaseShortage), target_transformer_id:transformer} : {}) }); await api(`/events/${e.event_id}/proposal`); }, 'Proposal ready. Check whether approval is available. [SIM]').then(ok => { if (ok) { if (nextSettings.current) nextSettings.current.open = false; advance('[data-tour="create"]'); } });
+  const create = () => act(async () => { const e = await api('/events', { feeder_id: selected, solar_scenario: scenario || null, target_phase: targetPhase || null, equipment_guard: equipmentGuard, profile_model: profileModel, ...(eventCap.trim() ? {max_active_kw:Number(eventCap)} : {}), ...(waveCap.trim() ? {max_wave_kw:Number(waveCap)} : {}), ...(profileModel ? {age_capacity_factor: Number(ageFactor), temperature_capacity_factor: Number(temperatureFactor)} : {}), ...(targetPhase ? {forecast_deficit_kw: Number(phaseShortage), target_transformer_id:transformer} : {}) }); await api(`/events/${e.event_id}/proposal`); }, 'Proposal ready. Check whether approval is available. [SIM]').then(ok => { if (ok) advance('[data-tour="create"]'); });
   const active = state && ['running', 'approved'].includes(state.status);
   const tourTarget = tour === null ? '' : stops[tour][1];
   const finished = ['closed', 'aborted'].includes(state?.status);
   function walkthroughHint() {
     if (error) return error;
+    if ((tourTarget === '#household-toolbar' || tourTarget === '#household-preview') && !active) {
+      return 'Approve and run an event before trying a mid-event opt-out.';
+    }
+    if (tourTarget === '#repair-audit' && !auditFromJob) {
+      return 'Go back and open the event audit from a repair job to see its records.';
+    }
     const eventControls = ['create', 'approve', 'step', 'gateway-loss', 'close', 'apply-charge'];
     const target = tourTarget.match(/^\[data-tour="([^"]+)"\]$/)?.[1];
     if (data?.publicReadOnly && target && eventControls.includes(target)) {
@@ -493,7 +502,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
       case 'business-case':
         return !finished ? 'Finish an event to see its results, or continue exploring.' : undefined;
       case 'faults':
-        return !data?.faults.length ? 'No repair ticket was recorded. The queue stays empty if you skipped the gateway test.' : undefined;
+        return !data?.faults.some((ticket: Data) => ticket.feeder_id === selected) ? 'No repair ticket was recorded. The queue stays empty if you skipped the gateway test.' : undefined;
       default:
         return undefined;
     }
@@ -505,11 +514,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
   const requestStart = currentEvent?.start ?? (nextStart === null ? null : new Date(nextStart).toISOString());
   const requestEnd = currentEvent?.request_end ?? (requestStart ? new Date(Date.parse(requestStart) + (data?.history?.request_minutes ?? 60) * 60000).toISOString() : null);
   const planRequest = state?.deficit_kw ?? f?.deficit_kw ?? 0;
-  const planEligible = proposal?.safely_eligible_kw ?? f?.available_kw ?? 0;
   const refused = state?.status === 'proposed' && proposal?.recommended_action === 'refuse_unsafe';
-  const planPhase = state?.target_phase ?? (!eventId && targetPhase ? targetPhase : undefined);
-  const previewPhaseRequest = Number(phaseShortage);
-  const liveRelief = state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0;
   const forecast = f?.forecast?.map((point: Data, index: number) => ({
     ...point, timestamp: requestStart ? new Date(Date.parse(requestStart) + index * 900000).toISOString() : point.timestamp,
   })) ?? [];
@@ -517,12 +522,12 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
   const peakRelief = Math.max(0, ...(state?.series || []).map((point: Data) => state?.target_phase ? point.phase_estimate?.estimated_kw?.[state.target_phase] || 0 : point.confirmed_relief_kw || 0));
   const pageSections: Record<View, [string, string, boolean][]> = {
     Operations: [
-      ['event-controls', 'Tonight’s plan', true], ['forecast', 'Load and supply', true], ['recent-events', 'Recent events', true],
+      ['feeder-overview', 'Feeder overview', true], ['event-controls', 'Tonight’s plan', true], ['recent-events', 'Recent events', true],
       ['rotating-dispatch', 'Rotating dispatch', true],
       ['delivery', 'Event delivery', true], ['command-evidence', 'Device evidence', !!state?.command_summary],
       ['utility-response', 'Utility response', !!state?.delivery?.interval_kw?.length],
       ['alternatives', 'Appliance delay', !!state?.delivery && !state.target_phase],
-      ['event-summary', 'Event summary', finished],
+      ['event-summary', 'Event summary', finished], ['forecast', 'Load and supply', true],
       ['recharge', 'Recharge strategies', !!state?.rebound], ['solar-lab', 'Solar-aware recharge', !!state?.rebound?.policies],
       ['second-shortage', 'Second shortage', !!state?.rebound?.policies], ['home-backup', 'Household backup', !!state?.rebound?.policies],
       ['network-details', 'Network and phases', true], ['fault-injection', 'Simulate a fault', true],
@@ -550,7 +555,11 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
     setHomeId(ticket.home_id);
     setJobId(ticket.id);
     setActiveSection('commission');
-    setSectionJump('commission');
+    if (currentTour.current !== null && stops[currentTour.current][1] === '[data-tour="faults"]') {
+      advance('[data-tour="faults"]');
+    } else {
+      setSectionJump('commission');
+    }
   }
   function inspectJobAudit(ticket: Data) {
     const id = `E-${String(ticket.event_id).padStart(3, '0')}`;
@@ -655,28 +664,9 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
       </section>}
       {data && <>
         {view === 'Operations' && <>
-          <div className="operations-top">
-            <section id="event-controls" tabIndex={-1} className="panel event-controls">
-              <div className="operations-plan-heading"><h2>Tonight’s plan</h2>
-                <span className="event-status" data-status={refused ? 'aborted' : state?.status}>{refused ? 'Approval blocked' : state?.status ?? 'Planning'}</span>
-              </div>
-              <p className="operations-scope">{selected}{planPhase ? ` · ${state?.target_transformer_id ?? transformer} · Phase ${planPhase}` : ' · Feeder-wide'}{eventId && ` · ${eventId}`}</p>
-              <p>{requestWindow(requestStart, requestEnd)}</p>
-              <dl className="operations-plan-metrics" aria-label="Power needed and available">
-                <div><dt>Request</dt><dd>{!eventId && planPhase && (!Number.isFinite(previewPhaseRequest) || previewPhaseRequest <= 0 || previewPhaseRequest > 10000) ? 'Enter kW' : `${number(!eventId && planPhase ? previewPhaseRequest : planRequest, 2)} kW`}</dd></div>
-                <div><dt>Eligible relief</dt><dd>{!eventId && planPhase ? 'Check proposal' : `${number(planEligible, 2)} kW`}</dd></div>
-                <div><dt>{active ? 'Current gap' : finished ? 'Last interval gap' : 'Estimated gap'}</dt>
-                  <dd>{finished ? (state?.delivery?.latest_shortfall_kw == null ? 'No delivery' : `${number(state.delivery.latest_shortfall_kw, 2)} kW`) :
-                    !eventId && planPhase ? 'Check proposal' :
-                    `${number(Math.max(0, planRequest - (active ? liveRelief : proposal ? Math.min(planEligible, proposal.expected_relief_kw) : planEligible)), 2)} kW`}</dd></div>
-              </dl>
-              {refused ? <p className="unsafe">{planEligible < planRequest ? 'Eligible homes cannot cover the request.' :
-                proposal?.cap_allows_request === false ? 'The selected wave or load cap prevents full coverage.' :
-                'The safety checks blocked approval.'} The utility still needs to cover {number(planRequest, 2)} kW.</p> :
-                active ? <p>{number(liveRelief, 2)} kW reported by the simulation. The last delivery step can also run staged reconnection.</p> :
-                proposal && !finished ? <p>Proposal offers {number(proposal.expected_relief_kw, 2)} kW from {proposal.recruited_homes} of {proposal.eligible_homes} eligible homes.</p> : null}
-              <div className="actions"><button hidden={!!active} data-tour="create" className={!active && state?.status !== 'proposed' ? 'primary' : ''} disabled={busy || !connected || data?.publicReadOnly || active || !validEventCap || !validWaveCap || (profileModel && !validCapacityFactors) || (!!targetPhase && (!transformer || !Number.isFinite(Number(phaseShortage)) || Number(phaseShortage) <= 0 || Number(phaseShortage) > 10000))} onClick={create}>Create / Propose Event</button><button hidden={state?.status !== 'proposed'} data-tour="approve" className={state?.status === 'proposed' && proposal?.recommended_action === 'dispatch' ? 'primary' : ''} disabled={busy || !connected || data?.publicReadOnly || !proposal || state?.status !== 'proposed' || proposal.recommended_action !== 'dispatch'} onClick={() => eventAction('approve')}>Approve Event</button><button hidden={!active} data-tour="step" className={active ? 'primary' : ''} disabled={busy || !connected || data?.publicReadOnly || !active} onClick={() => eventAction('step')}>Step +15 min</button><button hidden={!active} data-tour="close" disabled={busy || !connected || data?.publicReadOnly || !active} onClick={() => eventAction('close')}>Close Event</button><button hidden={!active && state?.status !== 'proposed'} className="danger" disabled={busy || !connected || data?.publicReadOnly || !state || !['proposed', 'approved', 'running'].includes(state.status)} onClick={() => eventAction('abort')}>Emergency Abort</button></div>
-              {!active && <details ref={nextSettings} className="operations-next"><summary>Next event settings</summary>
+          <section id="feeder-overview" tabIndex={-1} className="summary-cards ops-metrics" aria-label="Selected feeder metrics"><Metric label="Reduction needed" value={`${number(state?.deficit_kw ?? f.deficit_kw)} kW`} detail={state?.target_phase ? `Phase ${state.target_phase} shortage` : "Forecast shortage on the shared line"} /><Metric label="Safely available" value={`${number((state?.target_phase || state?.equipment_guard) ? proposal?.safely_eligible_kw : f.available_kw)} kW`} detail="Estimated from eligible homes" /><Metric label="Confirmed now" value={`${number(state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0)} kW`} detail={state?.target_phase ? "Estimated on target phase from simulated switches" : "Simulated homes currently on battery"} /><Metric label="Peak confirmed" value={`${number(peakRelief)} kW`} detail={state?.target_phase ? "Highest estimated phase reduction, not measured" : "Highest recorded event snapshot, not a duration guarantee"} /></section>
+          <div className="ops-grid">
+            <section id="event-controls" tabIndex={-1} className="panel event-controls"><h2>Tonight’s plan</h2><p>{selected}{state?.target_phase ? ` · ${state.target_transformer_id} · Phase ${state.target_phase}` : ' · Feeder-wide'}{eventId && ` · ${eventId}`}<br />{requestWindow(requestStart, requestEnd)}</p><p className="event-status" data-status={state?.status}>{state?.status || 'No event yet'}</p>{proposal && <>{refused && <p className="unsafe">Approval blocked. The utility must cover the full {number(planRequest, 2)} kW request.</p>}<p className={proposal.recommended_action === 'refuse_unsafe' ? 'unsafe' : ''}><b>{proposal.recommended_action === 'refuse_unsafe' ? 'Proposal refuses unsafe dispatch' : 'Dispatch recommended in proposal'}</b></p><p>{number(proposal.recruited_homes, 0)} selected / {number(proposal.eligible_homes, 0)} eligible at proposal</p><p>{number(proposal.deficit_kw)} kW requested · {number(state?.target_phase ? state.target_relief_kw : state?.relief_kw ?? 0)} kW {state?.target_phase ? "estimated on phase" : "confirmed now"} · {number(proposal.expected_relief_kw)} kW proposed</p></>}
               <div className="event-setup">
               <label>Constraint for next event <select disabled={busy || active} value={targetPhase} onChange={e => setTargetPhase(e.target.value)}><option value="">Feeder shortage</option><option value="A">Transformer phase A</option><option value="B">Transformer phase B</option><option value="C">Transformer phase C</option></select></label>
               {targetPhase && transformerPicker}
@@ -700,13 +690,12 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
               {targetPhase && <p>This user-set synthetic shortage targets {transformer}, phase {targetPhase}. Phase recharge uses assumed charger connections.</p>}
               {(state?.max_active_kw != null || state?.max_wave_kw != null) && <p>[SIM] Current limits: {state.max_active_kw == null ? 'no total active-load cap' : `${number(state.max_active_kw)} kW total active load`}; {state.max_wave_kw == null ? 'no per-wave cap' : `${number(state.max_wave_kw)} kW added per wave`}. {proposal?.cap_allows_request === false ? 'The initial selection cannot meet the requested reduction within these limits.' : 'The initial selection fits within these limits.'}</p>}
               {state?.solar_scenario && <p>Current event started at 10:00 IST. Assumed grid surplus: {state.solar_scenario === 'sunny' ? '12:00 to 14:00 IST' : 'none on this cloudy day'}.</p>}
-              </details>}
+              {active && <p>The final 15-minute delivery step can also run the staged reconnection, advancing the simulated clock further.</p>}
+              <div className="actions"><button data-tour="create" className={!active && state?.status !== 'proposed' ? 'primary' : ''} disabled={busy || !connected || data?.publicReadOnly || active || !validEventCap || !validWaveCap || (profileModel && !validCapacityFactors) || (!!targetPhase && (!transformer || !Number.isFinite(Number(phaseShortage)) || Number(phaseShortage) <= 0 || Number(phaseShortage) > 10000))} onClick={create}>Create / Propose Event</button><button data-tour="approve" className={state?.status === 'proposed' && proposal?.recommended_action === 'dispatch' ? 'primary' : ''} disabled={busy || !connected || data?.publicReadOnly || !proposal || state?.status !== 'proposed' || proposal.recommended_action !== 'dispatch'} onClick={() => eventAction('approve')}>Approve Event</button><button data-tour="step" className={active ? 'primary' : ''} disabled={busy || !connected || data?.publicReadOnly || !active} onClick={() => eventAction('step')}>Step +15 min</button><button data-tour="close" disabled={busy || !connected || data?.publicReadOnly || !active} onClick={() => eventAction('close')}>Close Event</button><button className="danger" disabled={busy || !connected || data?.publicReadOnly || !state || !['proposed', 'approved', 'running'].includes(state.status)} onClick={() => eventAction('abort')}>Emergency Abort</button></div>
             </section>
-            <OperationsChart forecast={forecast} recorded={state?.series ?? []} start={requestStart} end={requestEnd}
-              request={planRequest} phase={planPhase} refused={refused} />
+            <section className="panel feeder-panel"><h2>Feeders</h2>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} aria-pressed={x.id === selected} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW shortfall</small></span><span className="feeder-event" data-status={x.event_status}>{x.event_status ? x.event_status.replaceAll('_', ' ') : 'No event'}</span></button>)}</section>
           </div>
           <EventHistory events={data.history?.events} open={openEventAudit} />
-          <details className="panel feeder-panel"><summary>Browse feeders</summary>{data.feeders.map((x: Data) => <button disabled={busy} className={`feeder ${x.id === selected ? 'selected' : ''}`} aria-pressed={x.id === selected} key={x.id} onClick={() => setSelected(x.id)}><span><b>{x.id}</b><small>{x.risk} risk · {number(x.deficit_kw)} kW shortfall</small></span><span className="feeder-event" data-status={x.event_status}>{x.event_status ? x.event_status.replaceAll('_', ' ') : 'No event'}</span></button>)}</details>
           {state?.equipment_guard && <p className="message">[SIM] This event uses saved equipment assumptions and each home's chosen reserve, with a minimum of 30%. {state.profile_model ? 'Illustrative battery-specific efficiencies and power limits apply.' : 'Common battery efficiencies apply.'} Editing the equipment scenario now does not change this event. Households can still skip.</p>}
           {state?.recovery_unavailable && <p className="message error" role="status">Recharge projection unavailable: a participating home’s backed load or battery capacity is unknown or invalid. [SIM]</p>}
           {state?.target_phase && <p className="message">[SIM] Transformer {state.target_transformer_id}, phase {state.target_phase} is the target. Phase power is estimated from simulated mappings. Household energy includes all backed phases. Recharge is a separate phase-aware projection. The feeder-only comparison is unavailable for this event.</p>}
@@ -734,6 +723,9 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
           {!state?.target_phase && <section className="beneficiary"><h2>{number(active ? state.active_homes : proposal?.recruited_homes ?? 0, 0)} homes {active ? 'participating now' : 'proposed'} <Icon name="right" /> {number(active ? state.unbacked_neighbours_protected : proposal?.unbacked_neighbours_protected ?? 0, 0)} modelled non-enrolled homes</h2><p>[SIM] This is a household count. Backup ownership, income and avoided outages require separate evidence.</p></section>}
           {state && ['closed', 'aborted'].includes(state.status) && <section id="event-summary" tabIndex={-1} data-tour="summary" className="panel block"><h2>Event summary [SIM]</h2><p>{state.status === 'aborted' ? 'The event was stopped.' : 'The event has finished.'} The forecast {state.target_phase ? `phase ${state.target_phase}` : "feeder"} shortage was {number(state.deficit_kw)} kW. The highest recorded {state.target_phase ? "estimated phase reduction" : "confirmed reduction"} was {number(peakRelief)} kW. This snapshot does not establish coverage throughout the event.</p><p>Open Audit &amp; Limits for the timeline, early releases and receipts.</p></section>}
           <div className="analysis-grid">
+            <OperationsChart forecast={forecast} recorded={state?.series ?? []} start={requestStart} end={requestEnd}
+              request={planRequest} phase={state?.target_phase} refused={refused} />
+
             {state?.rebound && <section id="recharge" tabIndex={-1} className="panel recovery-panel"><Recovery model={state.rebound} />{state.rebound?.policies && <SolarScenarioLab key={eventId} eventId={eventId} phaseAware={state.rebound.kind === 'phase'} />}</section>}
           </div>
           {eventId && state?.rebound?.policies && <SecondShortage key={`second-shortage-${eventId}`} eventId={eventId} />}
@@ -754,7 +746,7 @@ function Console({ initialSnapshot, startGuide, initialView, onHome, onReview, o
           <details id="fault-injection" tabIndex={-1} className="panel block"><summary>Failure Theatre [SIM]</summary><p>Inject a fault and inspect confirmed relief, repair tickets, and the safety case. After changing a charge, consent or medical record, step or close the event to see the simulated release.</p><div className="inline-actions"><button data-tour="gateway-loss" disabled={busy || data.publicReadOnly || !active || !state?.active_homes} onClick={() => fault('gateway_loss', 15).then(ok => { if (ok) advance('[data-tour="gateway-loss"]'); })}>Inject Gateway Loss (15 devices)</button><button disabled={busy || data.publicReadOnly || !eventId || !['proposed', 'approved', 'running'].includes(state?.status)} onClick={() => fault('stale_telemetry', 20)}>Inject Stale Telemetry (20 homes)</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes} onClick={() => fault('missing_soc', 1)}>Remove one charge reading</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes || !!state?.profile_model} onClick={() => fault('invalid_capacity', 1)}>Invalidate one battery capacity</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes} onClick={() => fault('consent_loss', 1)}>Withdraw one consent</button><button disabled={busy || data.publicReadOnly || !active || !state?.active_homes} onClick={() => fault('medical_change', 1)}>Mark one medical protected</button><button disabled={busy || data.publicReadOnly || !eventId || !['proposed', 'approved', 'running'].includes(state?.status)} onClick={() => fault('medical_override', 1)}>Test Medical Override (Expect 403 Block)</button></div></details>
           {proposal && <section id="envelope-exclusions" tabIndex={-1} className="panel block"><h2>Envelope exclusions</h2><dl className="exclusions">{Object.entries(proposal.exclusions).map(([code, count]) => <div key={code}><dt>{code.replaceAll('_', ' ')}</dt><dd>{number(count as number, 0)}</dd></div>)}</dl></section>}
         </>}
-        {view === 'Households' && <><div className="toolbar"><label>Find household<input value={search} placeholder="Pseudonymous home ID" onChange={e => setSearch(e.target.value)} /></label><label>Filter<select value={filter} onChange={e => setFilter(e.target.value)}>{filters.map(([name, value]) => <option value={value} key={name}>{name}</option>)}</select></label><span>{number(visibleHomes.length, 0)} homes</span></div><div id="household-list" tabIndex={-1} className="household-layout"><section className="panel home-list"><table><thead><tr><th>Home</th><th>Battery</th><th>Turns</th><th>Envelope reason</th></tr></thead><tbody>{visibleHomes.map((h: Data) => <tr key={h.id} className={h.id === homeId ? 'chosen' : ''}><td><button aria-pressed={h.id === homeId} onClick={() => { setHomeId(h.id); advance('.home-list tbody button'); }}>{h.id}</button></td><td>{chargeLabel(h.soc_est)}</td><td>{h.turns}</td><td>{h.exclusion_reason.replaceAll('_', ' ')}</td></tr>)}</tbody></table>{!visibleHomes.length && <p className="empty">No homes match these filters.</p>}</section>
+        {view === 'Households' && <><div id="household-toolbar" className="toolbar"><label>Find household<input value={search} placeholder="Pseudonymous home ID" onChange={e => setSearch(e.target.value)} /></label><label>Filter<select value={filter} onChange={e => setFilter(e.target.value)}>{filters.map(([name, value]) => <option value={value} key={name}>{name}</option>)}</select></label><span>{number(visibleHomes.length, 0)} homes</span></div><div id="household-list" tabIndex={-1} className="household-layout"><section className="panel home-list"><table><thead><tr><th>Home</th><th>Battery</th><th>Turns</th><th>Envelope reason</th></tr></thead><tbody>{visibleHomes.map((h: Data) => <tr key={h.id} className={h.id === homeId ? 'chosen' : ''}><td><button aria-pressed={h.id === homeId} onClick={() => { setHomeId(h.id); advance('#household-toolbar'); }}>{h.id}</button></td><td>{chargeLabel(h.soc_est)}</td><td>{h.turns}</td><td>{h.exclusion_reason.replaceAll('_', ' ')}</td></tr>)}</tbody></table>{!visibleHomes.length && <p className="empty">No homes match these filters.</p>}</section>
           <aside id="household-preview" tabIndex={-1} className="phone" aria-label="Household mobile preview" lang={hindi ? 'hi' : 'en'}><div className="phone-screen">{home ? <><div className="phone-top"><b>BrownIn · {home.id}</b><button aria-pressed={hindi} onClick={() => setHindi(!hindi)}>{hindi ? 'English' : 'हिन्दी'}</button></div><HouseholdEvent participation={homeStatus?.info} unavailable={!!homeStatus?.failed || connected === false}
               hindi={hindi} protectedHome={!!(home.medical || home.critical_backup || !home.enrolled)} skipped={!!home.skipped}
               backedKw={home.backed_kw} disabled={busy || data.publicReadOnly || connected !== true}
