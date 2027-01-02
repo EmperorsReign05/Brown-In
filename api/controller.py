@@ -10,6 +10,7 @@ from policy import select_live
 from rebound import charge_interval, compare_charging, DISCHARGE_EFFICIENCY
 
 LEGAL = {'draft':{'proposed','aborted'},'proposed':{'approved','aborted'},'approved':{'running','aborted','closed'},'running':{'closed','aborted'},'closed':set(),'aborted':set()}
+REQUEST_MINUTES = 60
 
 def public_id(hid): return f'H-{hid:04d}'
 def iso(ts): return datetime.fromtimestamp(ts,timezone.utc).isoformat()
@@ -268,9 +269,7 @@ def snapshot(con,e,rebound_kw=0.0):
     con.execute('INSERT INTO snapshot(event_id,payload) VALUES(?,?)',(e['id'],json.dumps(point)))
     return point
 
-def state(con,e):
-    power=relief(con,e)
-    hs=households(con,e['feeder_id'])
+def event_delivery(con,e):
     records = [json.loads(row[0]) for row in con.execute(
         "SELECT payload FROM audit WHERE event_id=? AND type='delivery_interval' ORDER BY id",
         (e['id'],))]
@@ -286,6 +285,12 @@ def state(con,e):
             'largest_shortfall_kw': max(gaps, default=None),
         }
         delivery['interval_kw'] = intervals
+    return delivery
+
+def state(con,e):
+    power=relief(con,e)
+    hs=households(con,e['feeder_id'])
+    delivery=event_delivery(con,e)
     if e.get('profile_model'):
         rows=con.execute('''SELECT d.home_id,d.kwh,h.cap_kwh,h.backed_kw FROM dispatch d
                             JOIN home h ON h.id=d.home_id WHERE d.event_id=?''',(e['id'],)).fetchall()
@@ -414,7 +419,7 @@ def step(con,e):
         con.execute('UPDATE home SET soc_est=soc_est-?,soc_true=soc_true-? WHERE id=?',(drop,drop,h['id']))
         con.execute('UPDATE dispatch SET kwh=kwh+?,minutes=minutes+15 WHERE id=?',(energy,d['id']))
     audit(con, e, 'delivery_interval', {'delivered_kw': target_relief(con, e), 'household_kw': relief(con, e)})
-    if e['step_index']>=4: return finish(con,e,'closed')
+    if e['step_index']>=REQUEST_MINUTES // 15: return finish(con,e,'closed')
     deficit=e['forecast_deficit_kw']
     if target_relief(con,e)<deficit*.98 and e['wave']<3:
         recruit(con,e,(deficit-target_relief(con,e))*1.1,e['wave']+1)

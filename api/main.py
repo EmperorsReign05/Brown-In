@@ -2,6 +2,7 @@
 import json
 import os
 import sqlite3
+from datetime import datetime
 import numpy as np
 from contextlib import contextmanager
 from functools import lru_cache
@@ -186,13 +187,49 @@ def feeders():
             f['simulated_time']=c.iso(clock)
             _,eligible,_,_=select_live(hs,f['deficit_kw']*1.1,clock)
             f.update(enrolled_count=sum(h['enrolled'] for h in hs),home_count=len(hs),eligible_count=len(eligible),available_kw=sum(h['backed_kw'] for h in eligible),event_id=f"E-{e['id']:03d}" if e else None,event_status=e['status'] if e else None)
-            # Forecast samples use seeded twin loads and the persisted feeder scale.
+            # Anchor the seeded load shape to the same baseline as the request.
             from twin import homes as twin_homes, event as twin_event
             rng=np.random.default_rng(f['seed']); p=P(seed=f['seed'])
             ev=twin_event(rng,p,twin_homes(rng,p))
-            f['forecast']=[{'timestamp':c.iso(clock+i*900),'forecast_net_load_kw':float(load.sum()),'available_supply_kw':f['base_kw']-f['deficit_kw'],'post_brownin_net_load_kw':float(load.sum())} for i,load in enumerate(ev['load'])]
+            loads=ev['load'].sum(axis=1)
+            f['forecast']=[{'timestamp':c.iso(clock+i*900),
+                            'forecast_net_load_kw':float(load/loads[0]*f['base_kw']),
+                            'available_supply_kw':f['base_kw']-f['deficit_kw']} for i,load in enumerate(loads)]
             result.append(f)
         return {'label':'[SIM]','feeders':result}
+
+@app.get('/events')
+def recent_events(feeder_id: str = 'F-12'):
+    with ledger.connect() as con:
+        rows=con.execute("""SELECT e.*, EXISTS(SELECT 1 FROM replay_start r WHERE r.event_id=e.id) AS replay_saved,
+                            (SELECT COUNT(DISTINCT d.home_id) FROM dispatch d
+                             WHERE d.event_id=e.id AND d.confirmed_at IS NOT NULL) AS participating_homes
+                            FROM event e WHERE feeder_id=? ORDER BY id DESC LIMIT 7""",(feeder_id,)).fetchall()
+        events=[]
+        for row in rows:
+            event=dict(row)
+            delivery=c.event_delivery(con,event)
+            proposal=json.loads(event['proposal_json']) if event['proposal_json'] else {}
+            network=json.loads(event['network_snapshot_json']) if event['network_snapshot_json'] else {}
+            status=event['status']
+            if status=='closed':
+                outcome=('Delivery unknown' if delivery is None else
+                         'Covered' if delivery['covered_minutes']==c.REQUEST_MINUTES else
+                         'Partial' if sum(delivery['interval_kw'])>0 else 'Uncovered')
+            elif status=='proposed' and proposal.get('recommended_action')=='refuse_unsafe':
+                outcome='Declined'
+            else:
+                outcome={'draft':'Draft','proposed':'Proposed','approved':'Approved',
+                         'running':'Running','aborted':'Aborted'}.get(status,status)
+            start=event['start']
+            events.append(dict(event_id=f"E-{event['id']:03d}", feeder_id=feeder_id,
+                start=start, request_end=c.iso(datetime.fromisoformat(start).timestamp()+c.REQUEST_MINUTES*60) if start else None,
+                target_phase=event['target_phase'], transformer_id=network.get('transformer_id') if event['target_phase'] else None,
+                requested_kw=event['forecast_deficit_kw'],
+                delivered_kwh=sum(delivery['interval_kw'])/4 if delivery and delivery['interval_kw'] else None,
+                participating_homes=event['participating_homes'], outcome=outcome,
+                replay_available=bool(event['replay_saved'] and status in ('closed','aborted'))))
+        return {'events':events,'request_minutes':c.REQUEST_MINUTES,'label':'[SIM]'}
 
 @app.post('/events',dependencies=[Depends(read_only_token)])
 def create_event(payload:EventCreate):
