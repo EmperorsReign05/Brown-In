@@ -35,3 +35,35 @@ def test_recent_events_preserve_the_request_window_and_delivery(client):
     assert client.get('/events?feeder_id=F-08').json()['events'][0]['outcome'] == 'Aborted'
     assert client.get('/events').json()['events'][0]['event_id'] == event
     assert client.post(f'/events/{event}/verify-replay').json()['matched']
+
+
+def test_household_reply_and_repair_checklist_are_recorded(client, proposed):
+    import json
+
+    assert client.get('/homes/H-0001/participation').json()['event_id'] == proposed
+    client.post(f'/events/{proposed}/approve').raise_for_status()
+    client.post(f'/events/{proposed}/step').raise_for_status()
+    homes = client.get('/homes').json()['homes']
+    active = [home['id'] for home in homes if home['dispatched']]
+    protected = next(home['id'] for home in homes if home['medical'])
+    assert client.post(f'/homes/{protected}/skip').status_code == 409
+    skipped, faulted = active[:2]
+    assert client.get(f'/homes/{skipped}/participation').json()['state'] == 'active'
+    for _ in range(2):
+        client.post(f'/homes/{skipped}/skip').raise_for_status()
+    outcome = client.get(f'/homes/{skipped}/participation').json()
+    assert outcome['state'] == 'completed'
+    assert outcome['receipt']['credit'] > 0
+
+    client.post(f'/events/{proposed}/inject-fault', json={
+        'type': 'gateway_loss', 'count': 1, 'home_id': faulted,
+    }).raise_for_status()
+    job, = client.get('/faults').json()['tickets']
+    payload = {'checks': {'isolation': True}, 'ticket_id': job['id']}
+    assert client.post(f'/homes/{skipped}/commissioning', json=payload).status_code == 404
+    client.post(f'/homes/{faulted}/commissioning', json=payload).raise_for_status()
+    audit = client.get(f'/events/{proposed}/safety-case').json()['audit']
+    saved, = [json.loads(row['payload']) for row in audit if row['type'] == 'commissioning_checklist']
+    assert saved == {'ticket_id': job['id'], 'home_id': faulted, 'checks': {'isolation': True}}
+    client.post(f'/events/{proposed}/close').raise_for_status()
+    assert client.post(f'/events/{proposed}/verify-replay').json()['matched']

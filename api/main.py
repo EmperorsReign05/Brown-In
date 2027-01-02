@@ -162,6 +162,7 @@ class Commission(BaseModel):
 
 class CommissionBatch(BaseModel):
     checks:dict[CommissionItem, bool] = Field(min_length=1)
+    ticket_id:int|None=Field(default=None,gt=0)
 
 def home_key(hid):
     try: return int(str(hid).removeprefix('H-'))
@@ -601,11 +602,44 @@ def skip(hid:str, idempotency_key:str|None=Header(default=None,max_length=128)):
     with transaction() as con:
         key=home_key(hid)
         def run():
+            home=con.execute('SELECT skipped,medical,critical_backup,enrolled FROM home WHERE id=?',(key,)).fetchone()
+            if home is None: raise HTTPException(404,'Unknown home')
+            if home['medical'] or home['critical_backup'] or not home['enrolled']:
+                raise HTTPException(409,'This household is not participating.')
+            if home['skipped']:
+                return {'home_id':c.public_id(key),'skipped':True,'label':'[SIM]'}
             for row in con.execute("""SELECT e.* FROM event e JOIN home h ON e.feeder_id=h.feeder_id
                                     WHERE h.id=? AND e.status IN ('draft','proposed','approved','running')""",(key,)):
                 evidence_replay.record(con,dict(row),'skip',home_id=key)
             return evidence_replay.skip_home(con,key)
         return evidence_replay.once(con, f'home/{key}/skip', idempotency_key, run)
+
+@app.get('/homes/{hid}/participation')
+def household_participation(hid:str):
+    with ledger.connect() as con:
+        key=home_key(hid)
+        home=con.execute('SELECT * FROM home WHERE id=?',(key,)).fetchone()
+        if home is None: raise HTTPException(404,'Unknown home')
+        row=con.execute('SELECT * FROM event WHERE feeder_id=? ORDER BY id DESC LIMIT 1',(home['feeder_id'],)).fetchone()
+        result={'event_id':None,'state':'none','start':None,'request_end':None,'reserve_fraction':None,'receipt':None}
+        if row is None: return result
+        event=dict(row)
+        dispatch=con.execute('SELECT * FROM dispatch WHERE event_id=? AND home_id=?',(event['id'],key)).fetchone()
+        receipt=con.execute('''SELECT r.kwh_shifted,r.credit FROM receipt r JOIN dispatch d ON d.id=r.dispatch_id
+                               WHERE d.event_id=? AND d.home_id=?''',(event['id'],key)).fetchone()
+        status='none'
+        if dispatch and dispatch['confirmed_at'] is not None:
+            status='active' if dispatch['status']=='relay_confirmed_open' else 'completed'
+        elif event['status']=='proposed' and event['proposal_json']:
+            proposal=json.loads(event['proposal_json'])
+            if proposal['recommended_action']=='dispatch':
+                selected,*_=c.select_event(c.households(con,event['feeder_id']),event,proposal['target_kw'])
+                if any(home['id']==key for home in selected): status='scheduled'
+        start=event['start']
+        return result|{'event_id':f"E-{event['id']:03d}",'state':status,
+                       'start':start,'request_end':c.iso(datetime.fromisoformat(start).timestamp()+c.REQUEST_MINUTES*60) if start else None,
+                       'reserve_fraction':c.event_reserve(event,key) if status!='none' else None,
+                       'receipt':dict(receipt) if receipt else None}
 
 class HouseholdPreferences(BaseModel):
     critical_backup: bool
@@ -632,16 +666,25 @@ def commissioning(hid:str,payload:Commission | CommissionBatch):
     with transaction() as con:
         key=home_key(hid)
         if not con.execute('SELECT 1 FROM home WHERE id=?',(key,)).fetchone(): raise HTTPException(404,'Unknown home')
+        ticket_id=payload.ticket_id if isinstance(payload,CommissionBatch) else None
+        if ticket_id is not None:
+            ticket=con.execute('SELECT event_id FROM ticket WHERE id=? AND home_id=?',(ticket_id,key)).fetchone()
+            if ticket is None: raise HTTPException(404,'Repair job does not match this household')
         con.executemany(
             'INSERT INTO commissioning VALUES(?,?,?) ON CONFLICT(home_id,item) DO UPDATE SET checked=excluded.checked',
             [(key, item, checked) for item, checked in checks.items()],
         )
-    return payload.model_dump()
+        if ticket_id is not None:
+            event=c.row_event(con,ticket['event_id'])
+            c.audit(con,event,'commissioning_checklist',{'ticket_id':ticket_id,'home_id':c.public_id(key),'checks':checks})
+    return payload.model_dump(exclude_none=True)
 
 @app.get('/faults')
 def faults():
     with ledger.connect() as con:
-        return {'tickets':[dict(r)|{'home_id':c.public_id(r['home_id']),'repair_within_hours':24} for r in con.execute('SELECT * FROM ticket ORDER BY id DESC')]}
+        return {'tickets':[dict(r)|{'home_id':c.public_id(r['home_id']),'repair_within_hours':24}
+                           for r in con.execute('''SELECT t.*,e.feeder_id,e.start,e.end FROM ticket t
+                                                   JOIN event e ON e.id=t.event_id ORDER BY t.id DESC''')]}
 
 @app.post('/events/{eid}/inject-fault',dependencies=[Depends(read_only_token)])
 def inject_fault(eid:str,payload:Fault):
